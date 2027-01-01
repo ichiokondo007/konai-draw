@@ -8,7 +8,7 @@
   --line: #e2e5e8;
   --shadow: 0 0 1px rgba(0, 0, 0, 0.2), 0 2px 6px rgba(0, 0, 0, 0.08), 0 8px 18px rgba(0, 0, 0, 0.06);
   --radius: 10px;
-  /* The width the open drawer takes from the right of the window: the asset library's 170px, or the chat's 340px. */
+  /* The width the open drawer (the asset library, the chat) takes from the right of the window, set from the page (core/library.ts: drawerWidth). */
   --drawer-width: 0px;
 }
 
@@ -152,6 +152,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   #toolbar #shape-menu-button { width: 14px; }
   #toolbar #shape-menu-button svg { width: 10px; height: 20px; }
 }
+
+/* In the narrowest windows (640px) the bars were wider than the window. */
+@media (max-width: 699.98px) { #toolbar button:not(#shape-menu-button), #history button { width: 32px; } }
 
 /* Right-click menu, the toolbar's … menu and the shapes list */
 .menu {
@@ -464,6 +467,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #minimap:not([hidden]) ~ #chat-button { right: calc(270px + var(--drawer-width)); }
 @media (max-width: 759.98px) { #chat-button, #minimap:not([hidden]) ~ #chat-button { right: calc(14px + var(--drawer-width)); } }
 
+/* Beside a drawer, with no room for the map left of it (library.ts: MAP_ROOM), as in a narrow window: no map, and the chat's button in its place. */
+.no-map-room #minimap-open, .no-map-room #minimap { display: none; }
+.no-map-room #chat-button, .no-map-room #minimap:not([hidden]) ~ #chat-button { right: calc(14px + var(--drawer-width)); }
+
 /* Text editing */
 #text-editor {
   position: fixed;
@@ -594,26 +601,20 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   top: 0;
   right: 0;
   bottom: 0;
-  width: 170px;
+  width: var(--drawer-width);
   display: flex;
   flex-direction: column;
   background: var(--panel);
   box-shadow: var(--shadow);
   border-left: 1px solid var(--line);
 }
-/* Narrow scroll bars, the same on every system: two cards stand side by side beside one. */
-#library ::-webkit-scrollbar { width: 8px; }
-#library ::-webkit-scrollbar-thumb { background: #b6bcc2; border-radius: 4px; }
-#library ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 /* Too narrow for the top bars beside it: the drawer starts below them (its top is set from the page). */
 #library[hidden], #library-body[hidden], #library-message[hidden], #library-refresh[hidden], #library-root-name[hidden] { display: none; }
-/* The name on a line of its own, the buttons under it. */
-.lib-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 10px 6px 6px; }
-.lib-head h2 { flex: 1 0 100%; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 12px 12px 6px; }
+.lib-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-head button, .lib-buttons button { height: 30px; padding: 0 10px; background: var(--hover); white-space: nowrap; }
-#library .lib-head button { flex: 1 1 auto; height: 28px; padding: 0 4px; font-size: 12px; }
 .lib-head button:hover, .lib-buttons button:hover { background: var(--line); }
-#library-body { flex: none; padding: 0 6px 6px; display: flex; flex-direction: column; gap: 6px; }
+#library-body { flex: none; padding: 0 12px 6px; display: flex; flex-direction: column; gap: 6px; }
 #library-crumbs { max-height: 48px; overflow-y: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
 #library-crumbs button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 4px; color: var(--accent); }
 #library-crumbs button[aria-current="page"] { color: var(--ink); font-weight: 600; cursor: default; background: transparent; }
@@ -630,21 +631,21 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #library-tags { display: flex; flex-wrap: wrap; gap: 4px; max-height: 64px; overflow-y: auto; }
 #library-tags button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; background: var(--hover); }
 #library-tags button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.lib-row { display: flex; flex-direction: column; gap: 2px; }
-#library-size { width: 100%; margin: 2px 0; accent-color: var(--accent); }
-#library-count { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-#library-message { margin: 12px 8px; color: var(--muted); }
+.lib-row { display: flex; align-items: center; gap: 8px; }
+#library-size { flex: 1; min-width: 0; accent-color: var(--accent); }
+#library-count { font-size: 12px; color: var(--muted); white-space: nowrap; }
+#library-message { margin: 16px 12px; color: var(--muted); }
 #library-grid {
-  --card-size: 70px;
+  --card-size: 96px;
   flex: 1;
-  min-height: 100px;
+  min-height: 130px;
   overflow-y: auto;
-  padding: 4px 6px 8px;
+  padding: 6px 12px 12px;
   display: grid;
   grid-template-columns: repeat(auto-fill, var(--card-size));
   grid-auto-rows: max-content;
   justify-content: start;
-  gap: 4px;
+  gap: 8px;
 }
 .lib-card {
   display: flex;
@@ -710,9 +711,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 /* Several libraries, the star, several pictures chosen (src/editor/library.ts). */
 /* Many of them, or a low window: the row scrolls, so the pictures keep their room. */
-#library-switch { flex: 0 1 auto; min-height: 30px; max-height: 118px; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 6px; }
+#library-switch { flex: 0 1 auto; min-height: 30px; max-height: 90px; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 6px; }
 #library-switch[hidden], .lib-dialog[hidden] { display: none; }
-#library-switch button { height: 24px; max-width: 100%; padding: 0 9px; border-radius: 7px; font-size: 12px; background: var(--hover); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#library-switch button { height: 24px; max-width: min(240px, 100%); padding: 0 9px; border-radius: 7px; font-size: 12px; background: var(--hover); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #library-switch button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 #library-switch button.lib-add { color: var(--muted); }
 #library-tags button.lib-star-filter { color: #b7791f; }
@@ -897,7 +898,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .tpl-row-buttons button { height: 26px; padding: 0 10px; border-radius: 6px; background: var(--hover); font-size: 12px; }
 
 /* Live sync (src/editor/liveSync.ts): the line that says what a change of the file brought; the pointer to it. */
-#live-notice { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 10px; max-width: min(760px, calc(100vw - 32px)); padding: 8px 10px 8px 14px; font-size: 13px; line-height: 1.5; border-left: 4px solid #f59e0b; }
+#live-notice { position: fixed; left: calc((100vw - var(--drawer-width)) / 2); width: max-content; bottom: 72px; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 10px; max-width: min(760px, calc(100vw - var(--drawer-width) - 32px)); padding: 8px 10px 8px 14px; font-size: 13px; line-height: 1.5; border-left: 4px solid #f59e0b; }
 #live-notice[hidden], #live-pointer[hidden], #live-show[hidden], #live-now[hidden] { display: none; }
 #live-notice button { flex: none; height: 26px; padding: 0 10px; border-radius: 6px; background: var(--hover); font-size: 12px; }
 #live-notice #live-close { width: 26px; padding: 0; background: none; color: var(--muted); font-size: 16px; }
@@ -909,7 +910,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #live-eye { position: fixed; top: var(--live-top, 22px); right: calc(200px + var(--drawer-width)); z-index: 7; display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; color: #92400e; pointer-events: none; }
 #live-eye[hidden], #live-follow[hidden] { display: none; }
 #live-menu div { flex-wrap: wrap; }
-#live-menu { position: fixed; top: calc(var(--live-top, 22px) + 38px); right: calc(16px + var(--drawer-width)); z-index: 7; width: 320px; padding: 12px 14px; font-size: 12px; line-height: 1.6; }
+#live-menu { position: fixed; top: calc(var(--live-top, 22px) + 38px); right: calc(16px + var(--drawer-width)); z-index: 7; width: min(320px, calc(100vw - var(--drawer-width) - 24px)); padding: 12px 14px; font-size: 12px; line-height: 1.6; }
 #live-menu p { margin: 0 0 10px; }
 #live-menu div { display: flex; gap: 8px; }
 #live-menu button { height: 28px; padding: 0 10px; border-radius: 6px; background: var(--hover); font-size: 12px; }
@@ -921,7 +922,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   top: 0;
   right: 0;
   bottom: 0;
-  width: 340px;
+  width: var(--drawer-width);
   display: flex;
   flex-direction: column;
   background: var(--panel);
