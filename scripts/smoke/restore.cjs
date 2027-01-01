@@ -6299,15 +6299,16 @@ module.exports = async (ctx) => {
     check('設定 → テンプレート lists them with their pictures; only the user\'s can be taken away', await rows() === '受付から通知まで-,three-tier,approval-flow,request-reply,before-after,idea-map,fishbone,json-structure,er-overview,manual,wireframe'
       && await js(`[...document.querySelectorAll('#settings-pane .tpl-thumb')].every((i) => i.src.startsWith('data:image/png'))`), await rows());
     await shot('3-template-settings.png');
-    await click('#settings-pane [data-template-default="受付から通知まで"]'); await sleep(500);
-    check('既定にする keeps the template as the start of a new drawing', JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === '受付から通知まで'
-      && await js(`document.querySelector('#settings-pane [data-template-default="受付から通知まで"]').textContent`) === '既定をやめる');
+    const startWith = async (id) => { await click('#settings-tabs [data-tab="defaults"]'); await sleep(300); await js(`(() => { const e = document.getElementById('settings-default-template'); e.value = ${JSON.stringify(id)}; e.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(500); await click('#settings-tabs [data-tab="templates"]'); await sleep(600); };
+    await startWith('受付から通知まで');
+    check('基本 keeps the user\'s template as the start of a new drawing, and the list marks it', JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === '受付から通知まで'
+      && (await js(`document.querySelector('#settings-pane [data-template-row="受付から通知まで"] .tpl-source').textContent`)).includes('新しい図のテンプレート'));
     await click('#settings-close'); await sleep(300);
     await menuCmd('new');
     check('a new drawing starts as a copy of the default template, with nothing to save or undo', (await els()).length === 6 && (await by('in')).labels.center === '受付' && (await S('s.dirty')) === false);
     await more('settings');
     await click('#settings-tabs [data-tab="templates"]'); await sleep(600);
-    await click('#settings-pane [data-template-default="受付から通知まで"]'); await sleep(400);
+    await startWith('');
     await click('#settings-pane [data-template-delete="受付から通知まで"]'); await sleep(600);
     check('消す takes the user\'s template away', !fs.existsSync(savedFile) && await rows() === 'three-tier,approval-flow,request-reply,before-after,idea-map,fishbone,json-structure,er-overview,manual,wireframe'
       && JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === undefined, await rows());
