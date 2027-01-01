@@ -138,11 +138,11 @@ export interface SettingsFailure {
   error: string;
 }
 /**
- * How an AI starts this konai-draw. 'portable': the Windows portable one, which is not to be started so. `entry`, for an
+ * How an AI starts this konai-draw. 'portable': the Windows portable one, which is not to be started so. 'gone': the AppImage was moved or taken away while it is open. `entry`, for an
  * AppImage: 'held' — `command` is the entry that leads to the AppImage in use; 'taken', 'failed' — something else has
  * its name, or it could not be written: `command` is the AppImage itself, and a newer one is to be registered anew.
  */
-export type AiPlace = { state: 'portable' } | { state: 'ready'; platform: string; command: string; args: string[]; entry: 'held' | 'taken' | 'failed' | null };
+export type AiPlace = { state: 'portable' } | { state: 'gone' } | { state: 'ready'; platform: string; command: string; args: string[]; entry: 'held' | 'taken' | 'failed' | null };
 /** What a try came to; `detail`: what the program or the system said, for who is asked for help. */
 export type AiTried = { ok: true; tools: number } | { ok: false; why: TryFailure; detail: string };
 

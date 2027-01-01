@@ -11,7 +11,7 @@ const HANDED_ON: Readonly<Record<'win32' | 'other', readonly string[]>> = {
   other: ['HOME', 'LANG', 'LOGNAME', 'PATH', 'SHELL', 'TERM', 'TMPDIR', 'USER'],
 };
 /** How long the answers are waited for (the first start of a program may be looked through by a virus scanner), and how long the end after them. */
-const ANSWER_MS = 30000, END_MS = 4000;
+const ANSWER_MS = 60000, END_MS = 4000;
 
 export interface TryHow { command: string; args: readonly string[]; cwd: string; env: NodeJS.ProcessEnv; platform: string; answerMs?: number; endMs?: number }
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';

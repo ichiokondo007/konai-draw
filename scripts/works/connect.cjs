@@ -32,6 +32,24 @@ module.exports = async ({ step, win, js, until, waitFor, check, profile, sleep }
   if (step === 'connect') check('設定 opened, but not AI とつなぐ: nothing new in the data folder', !fs.existsSync(entry));
   await js(`document.querySelector('#settings-tabs [data-tab="connect"]').click()`);
   await until(`!!document.getElementById('settings-connect-text')`);
+  if (step === 'connect-gone') {
+    const pane = () => js(`(() => { const p = document.getElementById('settings-pane'); return { gone: document.getElementById('settings-connect-gone')?.textContent ?? '', buttons: p.querySelectorAll('button').length, mount: p.textContent.includes(${JSON.stringify(path.dirname(process.execPath))}) }; })()`);
+    // Moved with the pane open: 試す says so, and the text goes.
+    fs.renameSync(image, `${image}.moved`);
+    await js(`document.getElementById('settings-connect-try').click()`);
+    await until(`!!document.getElementById('settings-connect-gone')`);
+    const tried = await pane();
+    // And shown anew.
+    await js(`document.querySelector('#settings-tabs [data-tab="fonts"]').click()`);
+    await sleep(300);
+    await js(`document.querySelector('#settings-tabs [data-tab="connect"]').click()`);
+    await until(`!!document.getElementById('settings-connect-gone')`);
+    await sleep(500);
+    const shown = await pane();
+    check('the AppImage moved while it is open: to open it anew is said; no text to copy, no try', [tried, shown].every((p) => p.gone.includes('開き直してください') && p.buttons === 0 && !p.mount), JSON.stringify([tried, shown]));
+    fs.renameSync(`${image}.moved`, image);
+    return;
+  }
   const line = await text('settings-connect-text'), said = await text('settings-connect-lasting');
   if (step === 'connect-taken') {
     check('a file of the person\'s has the name: left as it is; the line starts the AppImage itself, and that is said', fs.readFileSync(entry, 'utf8') === 'mine' && line.includes(path.basename(image)) && said.includes('登録し直して'), `${line} / ${said}`);
@@ -39,7 +57,7 @@ module.exports = async ({ step, win, js, until, waitFor, check, profile, sleep }
   }
   check('AI とつなぐ shown: the entry leads to the AppImage, and the line starts the entry', leadsTo() === image && line === `claude mcp add -s user konai-draw -- '${entry.replaceAll("'", `'\\''`)}' --mcp` && said.includes('一度開けばそのまま'), `${line} / ${said}`);
   await js(`document.getElementById('settings-connect-try').click()`);
-  await until(`!!document.querySelector('#settings-connect-tried.st-good, #settings-connect-tried.st-bad')`, 40000);
+  await until(`!!document.querySelector('#settings-connect-tried.st-good, #settings-connect-tried.st-bad')`, 70000);
   const pids = fs.readFileSync(`${image}.started`, 'utf8').trim().split('\n').map(Number);
   const gone = () => pids.every((pid) => { try { process.kill(pid, 0); return false; } catch { return true; } });
   check('試す starts the entry, has its answer, and leaves nothing running', await text('settings-connect-tried') === '✓ 動きました。' && pids.length === 1 && await waitFor(gone, 5000), `${await text('settings-connect-tried')} ${pids}`);

@@ -43,7 +43,7 @@ export const desktopFile = (platform: string): string => (platform === 'win32' ?
   : platform === 'darwin' ? '~/Library/Application Support/Claude/claude_desktop_config.json' : '~/.config/Claude/claude_desktop_config.json');
 
 /** Why a try of the server came to nothing. */
-export type TryFailure = 'missing' | 'refused' | 'fuse' | 'ended' | 'silent' | 'other' | 'folder';
+export type TryFailure = 'missing' | 'refused' | 'fuse' | 'ended' | 'silent' | 'other' | 'folder' | 'gone';
 /** What happened and what to do next, for the person. */
 export const TRY_WORDS: Readonly<Record<TryFailure, string>> = {
   missing: 'konai-draw のファイルが見つかりません。場所や名前を変えたときは、今の konai-draw を開き直してから、もう一度試してください。',
@@ -52,5 +52,6 @@ export const TRY_WORDS: Readonly<Record<TryFailure, string>> = {
   ended: 'konai-draw が起動してすぐに終わりました。konai-draw を開き直して、もう一度試してください。続くときは、最新の版を入れ直してください。',
   silent: '時間内に返事がありませんでした。パソコンが混んでいるだけのこともあるので、少し待ってもう一度試してください。続くときは、ウイルス対策ソフトが止めていないか確かめてください。',
   other: '起動はしましたが、返事が konai-draw のものではありませんでした。最新の版を入れ直してから、もう一度試してください。',
+  gone: 'konai-draw のファイルが移されたか消されています。konai-draw を開き直してください。',
   folder: '選んだフォルダが見つかりません。フォルダを選び直してください。',
 };

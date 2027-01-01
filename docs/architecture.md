@@ -533,7 +533,7 @@ sequenceDiagram
 | `library-change-meta` | Renderer → Main | invoke | 複数の画像に、タグを足す・外す、よく使う印を付ける・外す（それぞれの説明とほかのタグは残す） |
 | `settings-load` / `settings-save` | Renderer → Main | invoke | 設定を読む（自分の `settings.json` と、開いている図のフォルダの設定）／自分の設定を書く（項目ごとに検査。ライブラリの一覧は `library-*` だけが変える） |
 | `settings-export` / `settings-export-folder` / `settings-import` | Renderer → Main | invoke | 設定を `.konai-settings` に書き出す（保存ダイアログ）／選んだフォルダの `konai-draw.settings.json` に書く／ダイアログで選んだ設定ファイルを読んで中身を返す（何を取り込むかは画面で選ぶ） |
-| `ai-place` / `ai-folder` / `ai-try` | Renderer → Main | invoke | 「AI とつなぐ」：AI が起動する konai-draw の場所（ポータブル版なら `portable`。AppImage なら入口を作る）／Claude Desktop 用のフォルダを選ぶ／自分を `--mcp` で起動して道具の一覧まで確かめ、終わらせる（`main/aiTry.ts`。渡す環境変数は、AI が渡す最小限だけ。30 秒で切る） |
+| `ai-place` / `ai-folder` / `ai-try` | Renderer → Main | invoke | 「AI とつなぐ」：AI が起動する konai-draw の場所（ポータブル版なら `portable`。開いている間に AppImage が移されたか消されたら `gone`。AppImage なら入口を作る）／Claude Desktop 用のフォルダを選ぶ／自分を `--mcp` で起動して道具の一覧まで確かめ、終わらせる（`main/aiTry.ts`。渡す環境変数は、AI が渡す最小限だけ。60 秒で切る） |
 | `confirm-settings` | Renderer → Main | invoke | 設定の画面（テーマを直す・AI の描き方）に、保存していない内容があるまま離れるときの確認。`save` / `discard` / `cancel` を返す |
 | `library-missing-folders` | Renderer → Main | invoke | 「AI が使ってよいアイコンの範囲」の行のうち、どこも指していないものを返す |
 | `chat-status` / `chat-send` | Renderer → Main | invoke | Claude Code があるか／開いている図（`approvedPaths` にあるパス）について頼む（20,000 文字まで）。答えは `ok` か、送らなかった理由（`no-claude`・`not-saved`・`busy`・`failed`） |

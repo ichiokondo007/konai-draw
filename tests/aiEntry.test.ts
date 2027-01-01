@@ -30,6 +30,17 @@ test('the entry is made when it is asked for, and leads to the AppImage opened l
   } finally { s.end(); }
 });
 
+test('asked for several times in one moment, it is held for each', { skip }, async () => {
+  const s = scratch();
+  try {
+    for (const image of [s.old, s.fresh]) {
+      assert.deepEqual(new Set(await Promise.all(Array.from({ length: 8 }, () => holdEntry(s.entry, image)))), new Set(['held']));
+      assert.equal(readFileSync(s.entry, 'utf8'), image === s.old ? 'old' : 'new');
+    }
+    assert.deepEqual(readdirSync(join(s.dir, 'data')), ['konai-draw-app']);
+  } finally { s.end(); }
+});
+
 test('something of the person\'s with that name is left as it is', { skip }, async () => {
   const s = scratch();
   try {
@@ -68,13 +79,16 @@ test('only a program inside its own AppImage is one', { skip }, async () => {
     mkdirSync(mount);
     writeFileSync(program, '');
     const env = { APPIMAGE: s.old, APPDIR: mount };
-    assert.equal(await appImageOf('linux', env, program), s.old);
+    assert.deepEqual(await appImageOf('linux', env, program), { file: s.old });
     // (Started through the entry: the file, not the link.)
     await holdEntry(s.entry, s.old);
-    assert.equal(await appImageOf('linux', { ...env, APPIMAGE: s.entry }, program), s.old);
+    assert.deepEqual(await appImageOf('linux', { ...env, APPIMAGE: s.entry }, program), { file: s.old });
     assert.equal(await appImageOf('linux', env, process.execPath), null, 'started from a terminal of another AppImage');
     assert.equal(await appImageOf('linux', { APPIMAGE: s.old }, program), null);
     assert.equal(await appImageOf('linux', {}, program), null);
     assert.equal(await appImageOf('win32', env, program), null);
+    // (Moved or taken away while it is open: not the same as none.)
+    rmSync(s.old);
+    assert.equal(await appImageOf('linux', env, program), 'gone');
   } finally { s.end(); }
 });

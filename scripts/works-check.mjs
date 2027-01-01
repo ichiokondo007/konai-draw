@@ -506,6 +506,8 @@ if (wanted('connect') && process.platform === 'linux') {
   mkdirSync(other);
   start('connect-after-none', other, from(two));
   check('opened from an AppImage, and AI とつなぐ never shown: no entry is made', !existsSync(join(other, 'konai-draw-app')));
+  start('connect-gone', other, from(two));
+  rmSync(join(other, 'konai-draw-app'));
   writeFileSync(join(other, 'konai-draw-app'), 'mine');
   start('connect-taken', other, from(two));
 }

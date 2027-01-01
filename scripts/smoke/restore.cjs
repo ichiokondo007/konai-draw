@@ -5723,7 +5723,7 @@ module.exports = async (ctx) => {
     if (WIN) { await choose('cmd'); check('AI とつなぐ: the command prompt has a line of its own', (await shown()).includes(' -- ') && (await text('#settings-pane')).includes('コマンド プロンプトに貼り付けて'), await shown()); await choose('powershell'); }
     await choose('codex');
     check('AI とつなぐ: Codex', (await shown()).startsWith('codex mcp add konai-draw ') && await copied('settings-connect-remove') === 'codex mcp remove konai-draw', await shown());
-    const tryIt = async () => { await click('#settings-connect-try'); for (let i = 0; i < 400 && !(await there('#settings-connect-tried.st-good, #settings-connect-tried.st-bad')); i++) await sleep(100); return text('#settings-connect-tried'); };
+    const tryIt = async () => { await click('#settings-connect-try'); for (let i = 0; i < 700 && !(await there('#settings-connect-tried.st-good, #settings-connect-tried.st-bad')); i++) await sleep(100); return text('#settings-connect-tried'); };
     const worked = await tryIt();
     check('AI とつなぐ: 試す starts konai-draw and has its tools', worked === '✓ 動きました。' && (await text('#settings-pane')).includes('ここでは分かりません'), worked);
     await shot('9-connect-tried.png');

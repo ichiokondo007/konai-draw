@@ -701,10 +701,16 @@ export function installSettingsWindow(editor: Editor): void {
     tried = 'now';
     say('');
     render();
+    // (How long it has been waited for, so that it is seen to go on.)
+    const from = Date.now();
+    const clock = setInterval(() => { const el = document.getElementById('settings-connect-clock'); if (el) el.textContent = ` ${Math.round((Date.now() - from) / 1000)} 秒`; }, 1000);
     const was = [joining, folder].join();
     const came = await api.aiTry(joining === 'claude-desktop' ? folder : null).catch((err: unknown): AiTried => ({ ok: false, why: 'refused', detail: String(err) }));
+    clearInterval(clock);
     // (Another AI or folder chosen meanwhile: this says nothing of it.)
     tried = was === [joining, folder].join() ? came : null;
+    // (The AppImage was moved meanwhile: the text shown is out of date as well.)
+    if (!came.ok && came.why === 'gone') place = { state: 'gone' };
     if (!root.hidden && tab === 'connect') {
       render();
       // (The button was off meanwhile, and the focus with it.)
@@ -717,6 +723,7 @@ export function installSettingsWindow(editor: Editor): void {
       h('p', { class: 'st-help', text: 'Claude Code を入れてサインインしてあれば、そのまま使えます。下の手順は、Claude Code などの側から konai-draw に図を描かせたいときのものです。' }));
     if (!place) return [intro];
     if (place.state === 'portable') return [intro, h('p', { class: 'st-note', id: 'settings-connect-portable', text: 'AI とつなぐには、インストーラー版の konai-draw を使ってください。' })];
+    if (place.state === 'gone') return [intro, h('p', { class: 'st-note', id: 'settings-connect-gone', text: TRY_WORDS.gone })];
     const at = place;
     const step = (n: number, words: string) => h('p', { class: 'st-step' }, h('b', { text: `${n}.` }), ` ${words}`);
     const choice = (id: string, label: string, on: boolean, run: () => void) => {
@@ -747,7 +754,7 @@ export function installSettingsWindow(editor: Editor): void {
         kids.push(text(entry),
           h('div', { class: 'st-row st-middle' }, act('コピー', 'settings-connect-copy', () => { void copy(entry, 'コピーしました。設定ファイルの "mcpServers" の { } の中に貼り付けてください。'); }, true), help('"mcpServers" の { } の中に入れます。ほかの物があるときは、間を「,」で区切ります。')),
           h('div', { class: 'st-row st-middle' }, h('span', { class: 'st-help', text: 'ファイルが空か、まだ無いときは' }), act('全体の文をコピー', 'settings-connect-whole', () => { void copy(whole, 'コピーしました。設定ファイルにそのまま貼り付けてください。'); })),
-          help(`設定ファイル：${desktopFile(at.platform)}　Claude Desktop の設定の「開発者」からも開けます。保存したら、Claude Desktop を終了して開き直します。外すときは、書き足した所を消します。`, 'settings-connect-file'), help(lasting, 'settings-connect-lasting'));
+          help(`設定ファイル：${desktopFile(at.platform)}　見つからないときは、Claude Desktop の設定の「開発者」から開きます。保存したら、Claude Desktop を終了して開き直します。外すときは、書き足した所を消します。`, 'settings-connect-file'), help(lasting, 'settings-connect-lasting'));
       } else kids.push(help('フォルダを選ぶと、ここに文が出ます。'));
     } else {
       const ai = joining, sh: Shell = windows ? shell : 'sh';
@@ -766,7 +773,8 @@ export function installSettingsWindow(editor: Editor): void {
     const now = tried;
     kids.push(step(joining === 'claude-desktop' ? 4 : 3, 'konai-draw の側が動くか試す'),
       h('div', { class: 'st-row st-middle' }, act(now === 'now' ? '試しています…' : '試す', 'settings-connect-try', () => { void tryIt(); }, false, now === 'now' || (joining === 'claude-desktop' && !folder)),
-        h('span', { id: 'settings-connect-tried', role: 'status', class: now && now !== 'now' ? (now.ok ? 'st-good' : 'st-bad') : '', text: now === 'now' ? '長くて 30 秒ほどかかります。' : !now ? '' : now.ok ? '✓ 動きました。' : TRY_WORDS[now.why] })),
+        h('span', { id: 'settings-connect-tried', role: 'status', class: now && now !== 'now' ? (now.ok ? 'st-good' : 'st-bad') : '', text: now === 'now' ? '返事を待っています（長くて 60 秒）…' : !now ? '' : now.ok ? '✓ 動きました。' : TRY_WORDS[now.why] }),
+        now === 'now' && h('span', { class: 'st-help', id: 'settings-connect-clock', 'aria-hidden': 'true' })),
       now && now !== 'now' && !now.ok && !!now.detail && h('details', { class: 'st-help' }, h('summary', { text: '問い合わせるときに伝える内容' }), h('pre', { class: 'st-code', text: now.detail })),
       help('AI の側に登録できたかは、ここでは分かりません。AI に「konai-draw で四角を 1 つ描いて」と頼んで確かめます。'));
     return kids;
