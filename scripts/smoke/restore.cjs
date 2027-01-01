@@ -5415,12 +5415,12 @@ module.exports = async (ctx) => {
     const act = async (theme, name) => { await click(`#settings-pane .st-theme[data-theme="${theme}"] [data-act="${name}"]`); await sleep(600); };
     const themeIds = () => js(`[...document.querySelectorAll('#settings-pane .st-theme')].map((t) => t.dataset.theme + ':' + [...t.querySelectorAll('[data-act]')].map((b) => b.dataset.act).join('/'))`);
     const tabsNow = await js(`[...document.querySelectorAll('#settings-tabs button')].map((b) => b.textContent).join()`);
-    check('設定 opens on 基本, the first of its panes', await js(`!document.getElementById('settings').hidden`) && tabsNow === '基本,テーマ,テンプレート,素材,フォント,AI の描き方,書き出し・読み込み' && await js(`document.querySelector('#settings-tabs [aria-selected="true"]').textContent`) === '基本', tabsNow);
+    check('設定 opens on 基本, the first of its panes', await js(`!document.getElementById('settings').hidden`) && tabsNow === '基本,テーマ,テンプレート,素材,フォント,AI とつなぐ,AI の描き方,書き出し・読み込み' && await js(`document.querySelector('#settings-tabs [aria-selected="true"]').textContent`) === '基本', tabsNow);
     const options = (id) => js(`[...document.getElementById(${JSON.stringify(id)}).options].map((o) => o.text).join()`);
     check('基本: a new drawing goes on with the look used before, or starts in a theme; blank, or as a template', (await options('settings-default-theme')).startsWith('前に使った見た目のまま,標準,') && (await options('settings-default-template')).startsWith('なし（白紙）,') && (await options('settings-default-template')).split(',').length > 10, await options('settings-default-template'));
-    // (The words are for people who know no technical ones: in no pane is there an id, a "render" or a token.)
+    // (The words are for people who know no technical ones: in no pane is there an id, a "render" or a token — but in the text to be pasted for an AI.)
     const technical = [];
-    for (const id of ['defaults', 'themes', 'templates', 'libraries', 'fonts', 'ai', 'handon']) { await tab(id); const words = await js(`document.getElementById('settings').textContent`); const m = words.match(/render|トークン|MCP|既定|(^|[^a-z])id([^a-z]|$)/i); if (m) technical.push(`${id}: ${m[0]}`); }
+    for (const id of ['defaults', 'themes', 'templates', 'libraries', 'fonts', 'connect', 'ai', 'handon']) { await tab(id); const words = await js(`(() => { const s = document.getElementById('settings').cloneNode(true); s.querySelectorAll('.st-code').forEach((e) => e.remove()); return s.textContent; })()`); const m = words.match(/render|トークン|MCP|既定|(^|[^a-z])id([^a-z]|$)/i); if (m) technical.push(`${id}: ${m[0]}`); }
     check('設定: no technical words in any pane', technical.length === 0, technical.join(' / '));
     await tab('themes');
     check('テーマ: the five that come with konai-draw, to use, lay on or copy (not to change or remove)', (await themeIds()).join() === 'standard:use/apply/copy,mono:use/apply/copy,spec:use/apply/copy,pop:use/apply/copy,pencil:use/apply/copy', (await themeIds()).join());
@@ -5741,7 +5741,7 @@ module.exports = async (ctx) => {
     for (const [w, h] of [[640, 440], [1280, 772]]) {
       win.setContentSize(w, h); await sleep(500);
       const cut = [];
-      for (const id of ['defaults', 'themes', 'edit', 'templates', 'libraries', 'fonts', 'ai', 'handon']) {
+      for (const id of ['defaults', 'themes', 'edit', 'templates', 'libraries', 'fonts', 'connect', 'ai', 'handon']) {
         if (id === 'edit') { await tab('themes'); await act('my-theme', 'edit'); } else await tab(id);
         const r = await js(`(() => { const p = document.getElementById('settings-pane'), b = p.getBoundingClientRect(), s = document.getElementById('settings').getBoundingClientRect(); p.scrollTop = p.scrollHeight; const last = p.lastElementChild.getBoundingClientRect(); const over = [...p.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > b.right + 1).map((e) => e.dataset.field || e.id || e.className || e.tagName); const ok = p.scrollWidth <= p.clientWidth && !over.length && s.left >= 0 && s.right <= innerWidth && s.bottom <= innerHeight && last.bottom <= b.bottom + 1 && b.height > 120; p.scrollTop = 0; return { ok, over: over.slice(0, 4), wide: [p.scrollWidth, p.clientWidth], high: Math.round(b.height) }; })()`);
         if (!r.ok) cut.push(`${id} ${JSON.stringify(r)}`);
@@ -5750,6 +5750,39 @@ module.exports = async (ctx) => {
       check(`設定 in a window ${w} wide: no pane is cut off`, cut.length === 0, cut.join(' / '));
     }
     win.setContentSize(1280, 772); await sleep(500);
+    // AI とつなぐ: what is copied, for each AI; the try starts this konai-draw as an AI does.
+    await tab('connect');
+    const WIN = process.platform === 'win32', shown = () => text('#settings-connect-text'), choose = async (id) => { await click(`#settings-pane [data-choice="${id}"]`); await sleep(150); };
+    const copied = async (id) => { clipboard.clear(); await click(`#${id}`); await sleep(300); return clipboard.readText(); };
+    const claude = await shown();
+    check('AI とつなぐ: Claude Code — the line has this konai-draw\'s place, and is what コピー copies', claude.startsWith(`claude mcp add -s user konai-draw ${WIN ? "'--'" : '--'} `) && claude.includes(process.execPath) && claude.endsWith(' --mcp') && await copied('settings-connect-copy') === claude && (await said()).includes('コピーしました'), claude);
+    check('AI とつなぐ: the line that takes it off is copied', await copied('settings-connect-remove') === 'claude mcp remove -s user konai-draw');
+    await shot('9-connect-claude-code.png');
+    check('AI とつなぐ: on Windows the shell is chosen, elsewhere there is none to choose', await there('#settings-pane [data-choice="cmd"]') === WIN && (await text('#settings-pane')).includes(WIN ? 'PowerShell に貼り付けて' : 'ターミナルに貼り付けて'));
+    if (WIN) { await choose('cmd'); check('AI とつなぐ: the command prompt has a line of its own', (await shown()).includes(' -- ') && (await text('#settings-pane')).includes('コマンド プロンプトに貼り付けて'), await shown()); await choose('powershell'); }
+    await choose('codex');
+    check('AI とつなぐ: Codex', (await shown()).startsWith('codex mcp add konai-draw ') && await copied('settings-connect-remove') === 'codex mcp remove konai-draw', await shown());
+    const tryIt = async () => { await click('#settings-connect-try'); for (let i = 0; i < 400 && !(await there('#settings-connect-tried.st-good, #settings-connect-tried.st-bad')); i++) await sleep(100); return text('#settings-connect-tried'); };
+    const worked = await tryIt();
+    check('AI とつなぐ: 試す starts konai-draw and has its tools', worked === '✓ 動きました。' && (await text('#settings-pane')).includes('ここでは分かりません'), worked);
+    await shot('9-connect-tried.png');
+    await choose('claude-desktop');
+    check('AI とつなぐ: Claude Desktop — no text and no try before a folder is chosen', !(await there('#settings-connect-text')) && await js(`document.getElementById('settings-connect-try').disabled`) && await text('#settings-connect-tried') === '');
+    await shot('9-connect-claude-desktop-before.png');
+    const drawings = path.join(fs.realpathSync(path.dirname(profile)), `図 置き場 ${process.pid}`);
+    fs.mkdirSync(drawings);
+    stub.nextOpen = { canceled: false, filePaths: [drawings] };
+    await click('#settings-connect-folder'); await sleep(400);
+    stub.nextOpen = null;
+    const entry = JSON.parse(`{${await shown()}}`)['konai-draw'], whole = JSON.parse(await copied('settings-connect-whole'));
+    check('AI とつなぐ: Claude Desktop — the folder chosen is the --workdir of the entry, and of the whole file', entry.command === process.execPath && entry.args.slice(-3).join('|') === `--mcp|--workdir|${drawings}` && JSON.stringify(whole.mcpServers['konai-draw']) === JSON.stringify(entry), JSON.stringify(entry));
+    const triedThere = await tryIt();
+    check('AI とつなぐ: Claude Desktop — it works with that folder', triedThere === '✓ 動きました。', triedThere);
+    await shot('9-connect-claude-desktop.png');
+    fs.rmdirSync(drawings);
+    await click('#settings-connect-try'); await sleep(700);
+    check('AI とつなぐ: a folder that is gone is said in plain words', (await text('#settings-connect-tried')).startsWith('選んだフォルダが見つかりません'), await text('#settings-connect-tried'));
+    await shot('9-connect-failed.png');
     await tab('ai');
     // Given up as the window closes, with the drawing's own question cancelled after it: the window stays, and so does what is written.
     await js(`(() => { window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 50, height: 50 } }]); })()`);

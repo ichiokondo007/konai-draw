@@ -762,6 +762,16 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #settings-pane select { max-width: 100%; }
 .st-help { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .st-over { color: #7a5200; }
+.st-box { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.st-note { margin: 0; padding: 8px 10px; border-radius: 7px; background: #fff7e0; color: #7a5200; font-size: 13px; }
+.st-step { margin: 6px 0 0; font-size: 13px; }
+.st-step b, .st-good { color: var(--accent); }
+.st-good { font-weight: 600; }
+.st-row.st-middle { align-items: center; }
+.st-middle > .st-help, #settings-connect-tried { flex: 0 1 auto; min-width: 0; font-size: 12px; }
+#settings-pane button.st-choice[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.st-code { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: #f6f8f9; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-folder { padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
 .st-help[hidden] { display: none; }
 .st-pair { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .st-group { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }

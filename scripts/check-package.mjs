@@ -4,11 +4,14 @@
 // With --appimage (Linux) the file people download is checked in place of linux-unpacked: dist/*.AppImage is
 // unpacked into a scratch folder, its contents are checked and started, and the MCP server is the AppImage itself.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import kept from './noted.cjs';
+import { SHELLS, pasted } from './pasted.mjs';
+import { addLine } from '../src/core/aiConnect.ts';
+import { tryServer } from '../src/main/aiTry.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WINDOWS = process.platform === 'win32';
@@ -291,6 +294,9 @@ try {
   const day = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
   const shown = await evaluate(`(() => { document.getElementById('more-button').click(); const b = document.querySelector('#more-menu [data-item=build] span'); const words = b ? b.textContent : null; window.dispatchEvent(new Event('resize')); return words; })()`);
   check('the … menu shows the version and build', shown === `バージョン ${PKG_VERSION} (${[mark, day].filter(Boolean).join(', ')})`, String(shown));
+  // 設定 → AI とつなぐ: what an AI is told to start is this program.
+  const place = await evaluate('window.konai.aiPlace()');
+  check('AI とつなぐ gives the installed program as what an AI starts', place?.state === 'ready' && place.command === realpathSync.native(BINARY) && place.args.join() === '--mcp' && place.entry === null, JSON.stringify(place));
   await new Promise((r) => setTimeout(r, 300));
   check('no console errors', problems.length === 0, problems.join(' | '));
   ws.close();
@@ -309,6 +315,33 @@ const ended = (child) => new Promise((done) => {
   child.once('exit', () => { clearTimeout(t); done(); });
   child.stdin.end();
 });
+// ---- the lines of 設定 → AI とつなぐ, from a place with spaces, Japanese and a quote in it: pasted into the shells of this system, and what they register started ----
+// (A stand-in notes what `claude mcp add` was given. Windows: the program itself lies there, as in the folder of a person so named. Linux: a link, as an AppImage's entry is — to the unpacked program: an AI hands no APPIMAGE_EXTRACT_AND_RUN on, and a CI machine has no FUSE.)
+{
+  const top = mkdtempSync(join(tmpdir(), 'konai-package-ai-')), home = join(top, "山田 太郎's 図 (1)");
+  mkdirSync(home);
+  let program;
+  if (WINDOWS) {
+    cpSync(UNPACKED, join(home, 'konai-draw'), { recursive: true });
+    program = join(home, 'konai-draw', 'konai-draw.exe');
+  } else {
+    program = join(home, 'konai-draw-app');
+    symlinkSync(realpathSync(BINARY), program);
+  }
+  const given = [];
+  for (const [shell, kind] of SHELLS) {
+    const got = pasted(addLine('claude-code', { command: program, args: ['--mcp'] }, kind), shell, join(top, 'paste'));
+    if (got === null) continue;
+    const at = Array.isArray(got) ? got.indexOf('--') : -1;
+    given.push([shell, at < 0 ? null : got.slice(at + 1), got]);
+  }
+  check('the line pasted hands on the program and --mcp, whole, in every shell there is', given.length >= (WINDOWS ? 3 : 2) && given.every(([, words]) => words?.join('|') === `${program}|--mcp`), JSON.stringify(given));
+  const words = given.at(-1)?.[1];
+  const came = words ? await tryServer({ command: words[0], args: words.slice(1), cwd: top, env: { ...process.env, ...SAFE, KONAI_APP_DATA: join(top, 'data') }, platform: process.platform }) : null;
+  check('what was registered so starts, and answers with its eight tools', came?.ok === true && came.tools === 8, JSON.stringify(came));
+  cleared(top);
+}
+
 // ---- konai-draw --mcp: the MCP server from the package, drawing a file and rendering it (no window) ----
 {
   const work = mkdtempSync(join(tmpdir(), 'konai-package-mcp-'));
