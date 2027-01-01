@@ -532,6 +532,8 @@ sequenceDiagram
 | `library-change-meta` | Renderer → Main | invoke | 複数の画像に、タグを足す・外す、よく使う印を付ける・外す（それぞれの説明とほかのタグは残す） |
 | `settings-load` / `settings-save` | Renderer → Main | invoke | 設定を読む（自分の `settings.json` と、開いている図のフォルダの設定）／自分の設定を書く（項目ごとに検査。ライブラリの一覧は `library-*` だけが変える） |
 | `settings-export` / `settings-export-folder` / `settings-import` | Renderer → Main | invoke | 設定を `.konai-settings` に書き出す（保存ダイアログ）／選んだフォルダの `konai-draw.settings.json` に書く／ダイアログで選んだ設定ファイルを読んで中身を返す（何を取り込むかは画面で選ぶ） |
+| `confirm-settings` | Renderer → Main | invoke | 設定の画面（テーマを直す・AI（MCP））に、保存していない内容があるまま離れるときの確認。`save` / `discard` / `cancel` を返す |
+| `library-missing-folders` | Renderer → Main | invoke | 「AI が使ってよいアイコンの範囲」の行のうち、どこも指していないものを返す |
 | `chat-status` / `chat-send` | Renderer → Main | invoke | Claude Code があるか／開いている図（`approvedPaths` にあるパス）について頼む（20,000 文字まで）。答えは `ok` か、送らなかった理由（`no-claude`・`not-saved`・`busy`・`failed`） |
 | `chat-answer` / `chat-stop` / `chat-reset` / `chat-help` | Renderer → Main | send | 確認への答え（許可・許可しない）／答えを止める／会話を終える／Claude Code の入れ方のページを開く |
 | `chat-event` | Main → Renderer | send | 会話の知らせ（`ChatNote`：`text`・`tool`・`toolDone`・`ask`・`done`・`error`・`restarted` など） |
@@ -815,7 +817,7 @@ sequenceDiagram
 - **操作の窓口**（`core/ops.ts`）：`{op:"theme", name, restyle?}`、`diagram` の `theme`・`restyle`。`create`・`connect`・`diagram` は、書かれなかったスタイルを役割のスタイルで埋める（囲み枠は `frame`、線は `line`…。`line` の `route`・`arrowheadSize` は線の経路と矢じり）。`style: "accent"`・`style: { role }` は役割の名指し。`restyle` は `restyled`（`roleOf` で役割を見分ける：線、文字、付箋、ほかを含む図形＝枠、それ以外＝箱）。
 - **設定**（`core/settings.ts`）：`readSettings`（項目ごとに検査し、だめな項目だけ既定に落とす）、`layeredSettings`（フォルダの設定を自分の設定に重ねる）、`settingsText`（知らない項目を残して書く）、`effectiveLibraries`、`listedFonts`。受け渡しは `core/settingsExchange.ts`（`exportContent`、`importPlan`、`applyImport`）。
 - **アプリ**：`state.settings`（自分の設定）と `state.settingsLayer`（効いている設定）。`editor.loadSettings()`（起動時、開く・新規・別名保存のあと）。`applyOps` は図のテーマと設定のテーマ・向きを渡す。新規は既定のテーマで始める（`editor.useTheme`：次のスタイル・フォント・背景に入れる）。
-- **設定の画面**（`editor/settingsWindow.ts`、「…」→ 設定…）：テーマ（使う・この図に当てる・複製・直す・消す・今の図から作る・既定）、既定、ライブラリの並び、フォントの並びと表示、AI 向けの項目、書き出し・読み込み。変えたらすぐ `settings-save`。
+- **設定の画面**（`editor/settingsWindow.ts`、「…」→ 設定…）：テーマ（使う・この図に当てる・複製・直す・消す・今の図から作る・既定）、既定、ライブラリの並び、フォントの並びと表示、AI 向けの項目、書き出し・読み込み。変えたらすぐ `settings-save`（テーマを直す画面と AI 向けの項目は「保存」で。押さずに離れるとき、ウィンドウを閉じるときは `leaveForm` が尋ねる）。
 
 ### 5.14.2 角の丸さ・塗りの線・紙の色
 

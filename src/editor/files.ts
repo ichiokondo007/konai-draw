@@ -517,6 +517,7 @@ export function installFiles(editor: Editor): void {
   function closeKept(): void {
     editor.keepDropped();
     editor.resumeMermaidEditor();
+    editor.settingsKept();
   }
 
   /**
@@ -853,8 +854,12 @@ export function installFiles(editor: Editor): void {
     if (editor.asking() || !(await editor.leaveMermaidEditor())) return false;
     // (Asked anew meanwhile: that asking has the word.)
     if (n !== closings) return false;
-    const may = await mayClose(n, tell);
-    if (!may && n === closings) editor.resumeMermaidEditor();
+    // (And what is written in 設定 and not saved.)
+    const may = await editor.leaveSettings() && n === closings && await mayClose(n, tell);
+    if (!may && n === closings) {
+      editor.resumeMermaidEditor();
+      editor.settingsKept();
+    }
     return may;
   };
   editor.closeKept = closeKept;

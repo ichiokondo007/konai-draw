@@ -1358,6 +1358,24 @@ ipcMain.handle('confirm-discard', async (e, lost: unknown, kept: unknown): Promi
   const choices: readonly DiscardChoice[] = ['save', 'discard', 'cancel'];
   return choices[res.response] ?? 'cancel';
 });
+// What was written in the 設定 window, in a form with a 保存 button, would go (editor/settingsWindow.ts `leaveForm`).
+ipcMain.handle('confirm-settings', async (e, what: unknown): Promise<DiscardChoice> => {
+  const w = shownOf(e.sender);
+  if (asksNobody(w)) return 'cancel';
+  closeQuestions++;
+  if (w && quitAsking) front(w);
+  const res = await showMessageBox({
+    type: 'question',
+    message: `設定の${typeof what === 'string' ? what.slice(0, 80) : ''}に、保存していない変更があります`,
+    detail: '保存しないと、書いた内容は失われます。',
+    buttons: ['保存する', '保存しない', 'キャンセル'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+  }, e.sender);
+  const choices: readonly DiscardChoice[] = ['save', 'discard', 'cancel'];
+  return choices[res.response] ?? 'cancel';
+});
 // The text written in the Mermaid editor would go: asked in the same way (editor/mermaidEditor.ts). And whether a
 // Mermaid diagram is to be released (editor/mermaidRelease.ts).
 ipcMain.handle('confirm-mermaid', async (e, what: unknown): Promise<boolean> => {

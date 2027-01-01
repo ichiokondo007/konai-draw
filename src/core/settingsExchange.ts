@@ -40,7 +40,7 @@ export function importPlan(current: Settings, raw: unknown): ImportPlan {
   const ids = taken(current);
   return {
     themes: incoming.themes.map((theme) => ({ theme, exists: ids.includes(theme.id) })),
-    defaults: has('defaults') && (incoming.defaults.theme !== null || incoming.defaults.direction !== null),
+    defaults: has('defaults') && (incoming.defaults.theme !== null || incoming.defaults.direction !== null || incoming.defaults.template !== null),
     fonts: has('fonts'),
     renderMaxSide: has('mcp', 'renderMaxSide'),
     iconFolders: has('mcp', 'iconFolders'),

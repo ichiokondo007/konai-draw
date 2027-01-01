@@ -257,12 +257,13 @@ export function namedIcons<T extends LibraryImage>(images: readonly T[], word: s
 export function inIconFolders(id: string, folders: readonly string[], first: string): boolean {
   if (!folders.length) return true;
   const whole = id.includes(':') ? id : `${first}:${id}`;
-  return folders.some((f) => {
-    const colon = f.indexOf(':');
-    // A bare word is a folder of the first library, or a whole library by its id.
-    const wanted = (colon < 0 ? [`${first}:${f}`, `${f}:`] : [f]).map((p) => p.replace(/\/+$/, ''));
-    return wanted.some((p) => p.endsWith(':') ? whole.startsWith(p) : whole === p || whole.startsWith(`${p}/`));
-  });
+  return folders.some((f) => iconFolderPlaces(f, first).some(({ library, path }) => (path ? whole === `${library}:${path}` || whole.startsWith(`${library}:${path}/`) : whole.startsWith(`${library}:`))));
+}
+
+/** The places a line of the icon folders may mean: a bare word is a folder of the first library, or a whole library by its id. `path` '': the whole library. */
+export function iconFolderPlaces(line: string, first: string): { library: string; path: string }[] {
+  const bare = line.replace(/\/+$/, ''), colon = line.indexOf(':');
+  return colon < 0 ? [{ library: first, path: bare }, { library: line, path: '' }] : [{ library: line.slice(0, colon), path: bare.slice(colon + 1) }];
 }
 
 /** Tags typed as text: split on ',' or '，', trimmed, blanks dropped. */

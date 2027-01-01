@@ -310,6 +310,8 @@ export interface KonaiApi {
    * sample takes its place. Or whether a diagram is to be released: 'release'; 'release-anew' — laid out konai's way.
    */
   confirmMermaid(what: 'close' | 'kind' | 'release' | 'release-anew'): Promise<boolean>;
+  /** Ask what to do with what was written in the 設定 window and not saved. `what`: what it is, as the person knows it. */
+  confirmSettings(what: string): Promise<DiscardChoice>;
   /**
    * The drawing of `file` (a path the user opened or saved) is to go back to what is saved: the person is asked,
    * and on their word the file is read. Not ok: they said no, or the file is gone, not to be read or no drawing
@@ -348,6 +350,8 @@ export interface KonaiApi {
   libraryRemove(id: string): Promise<LibraryInfo[] | LibraryFailure>;
   /** The libraries in another order (every id, once). Answers the libraries. */
   libraryOrder(ids: string[]): Promise<LibraryInfo[] | LibraryFailure>;
+  /** Of the lines of the settings' icon folders, those that name no folder (nor picture, nor library) there is. */
+  libraryMissingFolders(lines: string[]): Promise<string[]>;
   /** The subfolders and images of one folder. */
   libraryList(path: string, library?: string): Promise<LibraryListing | LibraryFailure>;
   /**

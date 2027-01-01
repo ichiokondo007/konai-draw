@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RENDER_SIDE, emptySettings, layeredSettings, parseSettingsText, readSettings, settingsText } from '../src/core/settings.ts';
+import { RENDER_SIDE, emptySettings, layeredSettings, overruled, parseSettingsText, readSettings, settingsText } from '../src/core/settings.ts';
 import { BUILTIN_THEMES, allThemes, readTheme, restyled, roleOf, roleStyle, themeNamed } from '../src/core/theme.ts';
 import { applyOps } from '../src/core/ops.ts';
 import { DEFAULT_STYLE } from '../src/core/elements.ts';
@@ -93,4 +93,13 @@ test('a drawing restyled: each element by its role, colours set by hand made the
   const same = restyled(r.elements, BUILTIN_THEMES[0]);
   assert.ok(same.every((el, i) => el === r.elements[i]));
   assert.ok(restyled(spec, BUILTIN_THEMES[2]).every((el, i) => el === spec[i]), 'laid on again, nothing changes');
+});
+
+test('which of the user\'s items the folder\'s settings go over: those the folder says otherwise', () => {
+  const user = readSettings({ defaults: { theme: 'pop', direction: 'LR' }, mcp: { renderMaxSide: 800, iconFolders: ['aws'] } });
+  const project = readSettings({ defaults: { theme: 'spec', direction: 'LR' }, mcp: { iconFolders: ['icons'] } });
+  const items = ['theme', 'direction', 'template', 'fonts', 'renderMaxSide', 'iconFolders'] as const;
+  assert.deepEqual(overruled(user, layeredSettings(user, project), items), ['theme', 'iconFolders']);
+  assert.deepEqual(overruled(user, layeredSettings(user, project), ['direction']), []);
+  assert.deepEqual(overruled(user, layeredSettings(user, null), items), []);
 });

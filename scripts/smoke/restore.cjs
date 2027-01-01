@@ -1708,7 +1708,7 @@ module.exports = async (ctx) => {
     check('library: the symlinks to outside are refused as outside the root', (await lib(`k.libraryRead('link-file.png')`)).error === 'outside-root' && (await lib(`k.libraryList('link-out')`)).error === 'outside-root');
     check('library: a konai-library.json that is a symlink is not written through', (await lib(`k.librarySaveMeta('linkmeta', 'x.png', { description: 'x', tags: [] })`)).error === 'broken-meta' && fs.lstatSync(path.join(libDir, 'linkmeta', 'konai-library.json')).isSymbolicLink());
     check('library: nothing outside the root was written', fs.readdirSync(outDir).sort().join() === 'meta.json,secret.png' && fs.readFileSync(path.join(outDir, 'meta.json'), 'utf8') === outsideMeta);
-    check('library: the page gets only the library calls, none that sets the root without the dialog', libFile().root === libDir && await js(`Object.keys(window.konai).filter((n) => n.startsWith('library')).sort().join()`) === 'libraryAdd,libraryChangeMeta,libraryChooseRoot,libraryLibraries,libraryList,libraryOrder,libraryRead,libraryRemove,libraryRename,libraryRoot,librarySaveMeta,librarySearch,libraryTags,libraryThumbnail');
+    check('library: the page gets only the library calls, none that sets the root without the dialog', libFile().root === libDir && await js(`Object.keys(window.konai).filter((n) => n.startsWith('library')).sort().join()`) === 'libraryAdd,libraryChangeMeta,libraryChooseRoot,libraryLibraries,libraryList,libraryMissingFolders,libraryOrder,libraryRead,libraryRemove,libraryRename,libraryRoot,librarySaveMeta,librarySearch,libraryTags,libraryThumbnail');
     check('library: a save makes the tag list read again', (await lib(`k.libraryTags()`)).tags?.join() === 'a,aws,b,color,shape,x');
 
     // Limits on the walk: a folder with more images or folders than shown, a root with more folders than searched.
@@ -5581,6 +5581,144 @@ module.exports = async (ctx) => {
     check('Escape closes the window', await js(`document.getElementById('settings').hidden`));
     await menuCmd('new');
     check('leftovers: with another drawing (none of that folder) its libraries are no longer listed', !(await libCall('k.libraryLibraries()')).some((l) => l.id === 'repo'));
+    // The list of templates, with nothing having read them yet (as just after the start).
+    await js(`window.__konaiDebug.state.templates = []`);
+    await openSettings();
+    await tab('templates');
+    check('設定 → テンプレート lists the templates though nothing else has read them yet', await js(`document.querySelectorAll('#settings-pane .tpl-row').length`) >= 10);
+    // A file with nothing but the default template: it can be taken in, and it is said what comes in.
+    const onlyTemplate = path.join(profile, 'template.konai-settings');
+    fs.writeFileSync(onlyTemplate, JSON.stringify({ type: 'konai-draw-settings', version: 1, defaults: { template: 'three-tier' } }));
+    await tab('handon');
+    stub.nextOpen = { canceled: false, filePaths: [onlyTemplate] };
+    await click('#settings-import'); await sleep(500);
+    stub.nextOpen = null;
+    const planSaid = await text('#settings-import-plan'), tplName = await js(`window.__konaiDebug.state.templates.find((t) => t.id === 'three-tier').name`);
+    check('読み込む: a file with only the default template can be taken in, and names it', (await planNow()).join() === 'defaults=false' && planSaid.includes(`テンプレート「${tplName}」`) && !planSaid.includes('ありません'), planSaid);
+    await shot('7-import-template.png');
+    if (await there('[data-import-item="defaults"]')) { await click('[data-import-item="defaults"]'); await click('#settings-import-apply'); await sleep(600); }
+    check('取り込む takes the default template in; the other defaults stay', settingsNow().defaults.template === 'three-tier' && settingsNow().defaults.theme === 'pop-2', JSON.stringify(settingsNow().defaults));
+    // Icon folders that are not there: kept as written, and named.
+    fs.mkdirSync(path.join(libB, 'aws'), { recursive: true });
+    await tab('ai');
+    await setValue('#settings-icon-folders', 'aws\nawz\nmain\nmain:nowhere');
+    await click('#settings-ai-save'); await sleep(600);
+    check('AI: icon folders that are not there are named, and kept as written', (await said()).includes('見つからない名前があります：awz、main:nowhere') && !(await said()).includes('0 個') && settingsNow().mcp.iconFolders.join() === 'aws,awz,main,main:nowhere', await said());
+    await setValue('#settings-icon-folders', 'awz');
+    await click('#settings-ai-save'); await sleep(600);
+    check('AI: with none of them there, it says that the AI has no icon left', (await said()).includes('：awz（') && (await said()).includes('0 個'), await said());
+    const reds = () => js(`[...document.querySelectorAll('#settings-message .st-bad')].map((s) => s.textContent).join()`);
+    check('AI: what is not found is in red, not that it is saved', (await reds()).startsWith('アイコンの範囲に') && !(await js(`document.getElementById('settings-message').classList.contains('st-bad')`)), await reds());
+    await shot('7-icon-folders.png');
+    await setValue('#settings-icon-folders', ['x'.repeat(300), 'n2', 'n3', 'n4', 'n5'].join('\n'));
+    await click('#settings-ai-save'); await sleep(600);
+    check('AI: of many that are not there the first three are named, and the message stays in the window', (await said()).includes('…、n2、n3、ほか 2 個（') && !(await said()).includes('n4')
+      && await js(`document.getElementById('settings-message').getBoundingClientRect().bottom <= innerHeight`), await said());
+    await shot('7-icon-folders-many.png');
+    // A library's folder that does not answer: saved, said and gone on all the same; its answer, late, is not said of another time.
+    {
+      const fsp = require('node:fs/promises'), stat = fsp.stat;
+      let answer = () => undefined;
+      const answered = new Promise((r) => { answer = r; });
+      let held = 0;
+      fsp.stat = async (p, ...more) => { if (path.resolve(String(p)) === path.resolve(libB)) { held++; await answered; } return stat(p, ...more); };
+      try {
+        await setValue('#settings-icon-folders', 'awz');
+        await click('#settings-ai-save'); await sleep(600);
+        check('a library that does not answer: 保存 says that it is saved', held === 1 && (await said()).includes('保存しました') && !(await said()).includes('見つからない'), `${held} ${await said()}`);
+        await setValue('#settings-icon-folders', 'awz\nawy');
+        stub.msgResponse = 0;
+        await tab('fonts'); await sleep(500);
+        stub.msgResponse = 1;
+        check('a library that does not answer: 保存する of the question saves and goes on', await there('#settings-pane [data-font]') && (await said()).includes('保存しました') && settingsNow().mcp.iconFolders.join() === 'awz,awy' && !(await js(`document.getElementById('settings').inert`)), await said());
+        await key('Escape'); await sleep(300);
+        check('a library that does not answer: Esc closes 設定', await js(`document.getElementById('settings').hidden`));
+        await openSettings();
+        check('a library that does not answer is asked once, not again and again', held === 1, String(held));
+      } finally {
+        answer();
+        fsp.stat = stat;
+      }
+      await sleep(600);
+      check('the late answer is not said in 設定 opened again on another pane', await there('#settings-pane [data-font]') && await said() === '', await said());
+      await tab('ai'); await sleep(300);
+      check('AI: once it answers, what is not there is said again', (await said()).includes('：awz、awy（'), await said());
+      await setValue('#settings-icon-folders', 'awz');
+      await click('#settings-ai-save'); await sleep(600);
+    }
+    await tab('fonts'); await tab('ai');
+    check('AI: it is said again as the pane is opened', (await said()).includes('：awz（'), await said());
+    await click('#settings-close'); await sleep(300);
+    await openSettings();
+    check('AI: and as 設定 is opened again on that pane', await there('#settings-icon-folders') && (await said()).includes('：awz（'), await said());
+    await setValue('#settings-icon-folders', 'aws');
+    await click('#settings-ai-save'); await sleep(600);
+    check('AI: with all of them there nothing is said of them', !(await said()).includes('見つからない') && (await said()).includes('保存しました'), await said());
+    // What is written and not saved is asked about before it goes: another pane, ×, Esc, the app's window closing.
+    const hidden = () => js(`document.getElementById('settings').hidden`);
+    const asks = async (answer, run) => { stub.msgResponse = answer; stub.asked = 0; stub.lastBox = null; await run(); await sleep(500); stub.msgResponse = 1; return stub.asked; };
+    const written = () => js(`document.getElementById('settings-instructions')?.value ?? null`);
+    const SAVE = 0, DROP = 1, STAY = 2;
+    check('AI: nothing changed, nothing asked', await asks(STAY, () => tab('fonts')) === 0 && await there('#settings-pane [data-font]'));
+    await tab('ai');
+    await setValue('#settings-instructions', '書きかけ');
+    const asked1 = await asks(STAY, () => tab('fonts'));
+    check('AI: another pane asks first; キャンセル leaves what is written', asked1 === 1 && stub.lastBox.buttons.join() === '保存する,保存しない,キャンセル' && stub.lastBox.message.includes('AI（MCP）') && await written() === '書きかけ', JSON.stringify([asked1, stub.lastBox?.message, await written()]));
+    const asked2 = await asks(STAY, () => click('#settings-close')), asked3 = await asks(STAY, () => key('Escape'));
+    check('AI: × and Esc ask too', asked2 === 1 && asked3 === 1 && !(await hidden()) && await written() === '書きかけ', JSON.stringify([asked2, asked3]));
+    const asked4 = await asks(STAY, () => win.close());
+    check('AI: the app\'s window closing asks, and キャンセル keeps it open', asked4 === 1 && !win.isDestroyed() && await written() === '書きかけ', String(asked4));
+    const asked6 = await asks(SAVE, () => tab('fonts'));
+    check('AI: 保存する writes it, and goes on to the other pane', settingsNow().mcp.instructions === '書きかけ' && await there('#settings-pane [data-font]') && (await said()).includes('保存しました'), JSON.stringify([asked6, settingsNow().mcp]));
+    await tab('ai');
+    await setValue('#settings-instructions', '捨てる');
+    await asks(DROP, () => click('#settings-close'));
+    check('AI: 保存しない closes 設定 and writes nothing', await hidden() && settingsNow().mcp.instructions === '書きかけ');
+    await openSettings();
+    await tab('ai');
+    check('AI: given up, it is not there again', await written() === '書きかけ');
+    await tab('themes');
+    await act('my-theme', 'edit');
+    await setValue('#settings-theme-name', '名前を変えた');
+    const asked7 = await asks(STAY, () => tab('ai')), asked8 = await asks(STAY, () => key('Escape'));
+    check('テーマ: the form asks as well, and stays as it is', asked7 === 1 && asked8 === 1 && stub.lastBox.message.includes('テーマ「名前を変えた」') && await js(`document.getElementById('settings-theme-name').value`) === '名前を変えた', JSON.stringify([asked7, asked8]));
+    await setValue('#settings-theme-name', ' ');
+    await asks(SAVE, () => tab('ai'));
+    check('テーマ: one that cannot be saved (no name) stays in its form', await there('#settings-theme-name') && (await said()).includes('名前を入れて'), await said());
+    await setValue('#settings-theme-name', '名前を変えた');
+    await asks(SAVE, () => click('#settings-close'));
+    check('テーマ: 保存する writes it and closes', await hidden() && settingsNow().themes.find((t) => t.id === 'my-theme').name === '名前を変えた');
+    // The folder's settings go over the user's: a change that does not take effect in this drawing is said to be so.
+    fs.writeFileSync(path.join(repo, 'konai-draw.settings.json'), JSON.stringify({ defaults: { theme: 'spec', template: 'er-overview' }, fonts: { order: ['yomogi'] }, mcp: { renderMaxSide: 900, iconFolders: ['icons'], instructions: 'x' } }));
+    stub.nextOpen = { canceled: false, filePaths: [drawing] };
+    await menuCmd('open');
+    stub.nextOpen = null;
+    await openSettings();
+    await act('pop', 'default');
+    check('フォルダの設定: the default theme chosen is said not to be the one in force here', (await said()).includes('「ポップ」にしました') && (await said()).includes('この図ではフォルダの設定が効いています：テーマ「仕様書向け」') && settingsNow().defaults.theme === 'pop', await said());
+    await tab('defaults');
+    check('フォルダの設定: 既定 says which are in force', (await text('#settings-pane .st-over')).includes('テーマ「仕様書向け」'));
+    await setValue('#settings-default-direction', 'LR', 'change'); await sleep(500);
+    check('フォルダの設定: of an item the folder does not say, nothing is said', !(await said()).includes('フォルダの設定'), await said());
+    await tab('ai');
+    const overs = await js(`[...document.querySelectorAll('#settings-pane [data-over]')].map((p) => p.dataset.over + '=' + p.textContent)`);
+    check('フォルダの設定: AI（MCP） says it at each item the folder goes over', overs.length === 3 && overs[0].includes('900 px') && overs[1].includes('icons') && overs[2].startsWith('instructions='), JSON.stringify(overs));
+    await setValue('#settings-render-side', '1200');
+    await click('#settings-ai-save'); await sleep(600);
+    check('フォルダの設定: saving the AI\'s items says it too', (await said()).includes('効いています：画像の長辺 900 px、アイコンの範囲 icons') && settingsNow().mcp.renderMaxSide === 1200, await said());
+    await shot('7-folder-ai.png');
+    // Given up as the window closes, with the drawing's own question cancelled after it: the window stays, and so does what is written.
+    await js(`(() => { window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 50, height: 50 } }]); })()`);
+    await setValue('#settings-instructions', '閉じる途中');
+    const { dialog } = require('electron');
+    const usualBox = dialog.showMessageBox, boxes = [];
+    dialog.showMessageBox = async (...args) => { boxes.push(args.at(-1).message); return { response: boxes.length % 2 ? DROP : STAY }; };
+    win.close(); await sleep(900);
+    win.close(); await sleep(900);
+    dialog.showMessageBox = usualBox;
+    check('the window closing asks about 設定, then about the drawing; the one cancelled, the other is asked about again the next time', boxes.length === 4 && boxes[0].includes('AI（MCP）') && boxes[1].includes('in-repo') && boxes[2] === boxes[0] && await written() === '閉じる途中', JSON.stringify(boxes));
+    await click('#settings-close'); await sleep(300);
+    await menuCmd('new');
     // Left as it was found: no themes, no defaults, no libraries of these steps.
     for (const l of await libCall('k.libraryLibraries()')) await libCall(`k.libraryRemove(${JSON.stringify(l.id)})`);
     fs.writeFileSync(settingsFile, JSON.stringify({}));
