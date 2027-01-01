@@ -26,7 +26,10 @@ async function tried(code: string, env: NodeJS.ProcessEnv = process.env): Promis
 }
 async function gone(pids: readonly number[]): Promise<boolean> {
   for (const end = Date.now() + 5000; pids.some(alive) && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
-  return pids.length > 0 && !pids.some(alive);
+  const left = pids.filter(alive);
+  // (Not left to run on, nor to keep this test from ending, when the check fails.)
+  for (const pid of left) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+  return pids.length > 0 && left.length === 0;
 }
 
 test('a konai-draw that answers with its tools works, and is ended', async () => {
