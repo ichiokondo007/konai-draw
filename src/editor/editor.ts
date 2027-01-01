@@ -909,7 +909,7 @@ export function createEditor(): Editor {
     const r = canvas.getBoundingClientRect();
     return toScene(state.view, e.clientX - r.left, e.clientY - r.top);
   };
-  const visibleSize = (): Size => canvasArea({ width: window.innerWidth, height: window.innerHeight }, drawerWidth(state));
+  const visibleSize = (): Size => canvasArea({ width: window.innerWidth, height: window.innerHeight }, drawerWidth(state, window.innerWidth));
   const screenCenter = (): Point => {
     const { width, height } = visibleSize();
     return [width / 2, height / 2];
@@ -1561,7 +1561,7 @@ export function createEditor(): Editor {
     currentLineStyle: state.currentLineStyle,
     currentFillStyle: state.currentFillStyle, toolLocked: state.toolLocked,
     live: state.livePrefs,
-    lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize, libraryNarrow: true,
+    lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
     paletteOpen: state.paletteOpen, paletteMode: state.paletteMode,
     recentColors: state.recentColors,
     effectsOpen: state.effectsOpen, currentEffectKind: state.currentEffectKind, windowPositions: state.windowPositions,

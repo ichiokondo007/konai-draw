@@ -1,6 +1,6 @@
 // Floating windows (the colour palette, the 効果線 window) move by their bar: drag it to put the window anywhere in
 // the page, double click it to put the window back in its usual place. Where each is is saved, and it is kept
-// in sight (left of the open library drawer) when the page gets smaller or the drawer opens (see core/windows.ts).
+// in sight (left of an open drawer) when the page gets smaller or the drawer opens (see core/windows.ts).
 import { clampWindow, WINDOW_NAMES } from '../core/windows.ts';
 import type { WindowName, WindowPos } from '../core/windows.ts';
 import { $ } from './editor.ts';
@@ -11,10 +11,10 @@ const DRAG_START = 3;
 
 export function installFloating(editor: Editor): void {
   const { state } = editor;
-  const drawer = document.getElementById('library');
-  /** The free page: the window, less the library drawer when it is open. */
+  const drawers = ['library', 'chat'].map((id) => document.getElementById(id)).filter((d) => d !== null);
+  /** The free page: the window, less the drawer at its right (the library, the chat) when one is open. */
   const page = () => {
-    const right = drawer && !drawer.hidden ? Math.min(window.innerWidth, drawer.getBoundingClientRect().left) : window.innerWidth;
+    const right = Math.min(window.innerWidth, ...drawers.filter((d) => !d.hidden).map((d) => d.getBoundingClientRect().left));
     return { x: 0, y: 0, width: right, height: window.innerHeight };
   };
 
@@ -95,7 +95,7 @@ export function installFloating(editor: Editor): void {
   }
 
   window.addEventListener('resize', placeWindows);
-  // The library drawer opening or closing changes the free page.
-  if (drawer) new MutationObserver(placeWindows).observe(drawer, { attributes: true, attributeFilter: ['hidden'] });
+  // A drawer opening or closing changes the free page.
+  for (const drawer of drawers) new MutationObserver(placeWindows).observe(drawer, { attributes: true, attributeFilter: ['hidden'] });
   editor.placeWindows = placeWindows;
 }

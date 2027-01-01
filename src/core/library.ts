@@ -355,20 +355,19 @@ export class ThumbnailCache {
   }
 }
 
-/** The chat drawer's width in CSS pixels (chat.ts): in the library's place when it is open. */
-export const CHAT_DRAWER_WIDTH = 340;
-/** The library drawer's width in CSS pixels; it lies over the right edge of the canvas. */
-export const LIBRARY_DRAWER_WIDTH = 170;
+/** The width of every drawer at the right of the window (the library, the chat), in CSS pixels; it lies over the right edge of the canvas. */
+export const DRAWER_WIDTH = 510;
 /**
- * The cards' size range (the size slider) and the size before the user picks one: two cards side by side. The
- * largest is one card as wide as the drawer has room for (its scroll bar shown); a larger size kept from a wider
- * drawer comes down to it.
+ * What a drawer leaves of the window at the least, in CSS pixels: the style panel (to 250px) and, at the bottom,
+ * the zoom's buttons and the chat's. A window with less room has a narrower drawer (340px in the least window, 640px wide).
  */
-export const MIN_CARD_SIZE = 46;
-export const MAX_CARD_SIZE = 148;
-export const DEFAULT_CARD_SIZE = 70;
-/** The size before the user picked one, in the versions with the drawer of 340px. */
-const OLD_DEFAULT_CARD_SIZE = 96;
+export const DRAWER_LEAVES = 300;
+/** The canvas beside a drawer has to be this wide for the small map: with less it would lie over the zoom's buttons. */
+export const MAP_ROOM = 520;
+/** The cards' size range (the size slider) and the size before the user picks one. */
+export const MIN_CARD_SIZE = 70;
+export const MAX_CARD_SIZE = 200;
+export const DEFAULT_CARD_SIZE = 96;
 
 /** A card size from the preferences or the slider: rounded and kept in range; anything that is not a finite number gives the default. */
 export function clampCardSize(value: unknown): number {
@@ -382,15 +381,9 @@ export interface LibraryPrefs {
   libraryCardSize: number;
 }
 
-/**
- * The drawer's saved state from whatever the preferences file held. The versions with the drawer of 340px saved
- * their first size for everyone: that size in preferences without `libraryNarrow` (which every save writes since)
- * is taken as not picked. With it, it was picked here and stays.
- */
+/** The drawer's saved state from whatever the preferences file held. */
 export function readLibraryPrefs(prefs: Readonly<Record<string, unknown>>): LibraryPrefs {
-  const kept = own(prefs, 'libraryCardSize');
-  const unpicked = kept === OLD_DEFAULT_CARD_SIZE && own(prefs, 'libraryNarrow') !== true;
-  return { libraryOpen: own(prefs, 'libraryOpen') === true, libraryCardSize: unpicked ? DEFAULT_CARD_SIZE : clampCardSize(kept) };
+  return { libraryOpen: own(prefs, 'libraryOpen') === true, libraryCardSize: clampCardSize(own(prefs, 'libraryCardSize')) };
 }
 
 /** One step of the path shown over the cards: '' (name and path) is the root. */
@@ -415,9 +408,9 @@ export function parentFolder(path: string): string {
   return crumbs[Math.max(0, crumbs.length - 2)].path;
 }
 
-/** The width the open drawer takes from the right of the window: the library's, the chat's, or 0 with neither open. */
-export function drawerWidth(open: { libraryOpen: boolean; chatOpen: boolean }): number {
-  return open.libraryOpen ? LIBRARY_DRAWER_WIDTH : open.chatOpen ? CHAT_DRAWER_WIDTH : 0;
+/** The width the open drawer (the library or the chat: one at a time) takes from the right of a window `windowWidth` wide; 0 with neither open. */
+export function drawerWidth(open: { libraryOpen: boolean; chatOpen: boolean }, windowWidth: number): number {
+  return open.libraryOpen || open.chatOpen ? Math.max(0, Math.min(DRAWER_WIDTH, windowWidth - DRAWER_LEAVES)) : 0;
 }
 
 /** The part of the window the canvas shows: all of it, or the part left of the open drawer (`drawer`: the width it takes, 0 when none is open). */

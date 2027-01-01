@@ -77,9 +77,6 @@ module.exports = async (ctx) => {
   check('the next note colour (a custom one) is remembered after a restart', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`) === '#5c940d' && (await prefsFile()).currentNoteStyle?.backgroundColor === '#5c940d', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`));
   // The library drawer was left open: it is open again, then Ctrl+L closes it (saved) for the checks that follow.
   check('the library drawer is open again after a restart', await js(`!document.getElementById('library').hidden && window.__konaiDebug.state.libraryOpen === true && document.getElementById('library-button').getAttribute('aria-pressed') === 'true'`));
-  check('a card size of 96px picked in this version is still 96px after a restart', await js(`window.__konaiDebug.state.libraryCardSize === 96 && document.getElementById('library-size').value === '96'`));
-  // Two abreast again, so that the cards the checks after press are in sight.
-  await js(`(() => { const r = document.getElementById('library-size'); r.value = '70'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await key('l', ['control']); await sleep(300);
   check('Ctrl+L closes the drawer and saves it', await js(`document.getElementById('library').hidden && window.__konaiDebug.state.libraryOpen === false`) && (await prefsFile()).libraryOpen === false);
   // The hand tool: a left drag moves the view like Space+drag and never touches the elements.
@@ -1762,9 +1759,9 @@ module.exports = async (ctx) => {
     check('at the root the path shows only the root, nothing above it', (await crumbs()).join('/') === 'library-root');
     await sleep(600);
     check('thumbnails are loaded as the cards show', await js(`[...document.querySelectorAll('#library-grid .lib-card[data-kind=image] img')].every((i) => i.src.startsWith('data:image/'))`));
-    // At 1280px the top bars sit centred over the canvas left of the drawer, clear of it.
+    // At 1280px there is no room for the top bars beside the drawer: they stay in the middle of the window, and it starts under them.
     let b = await boxes();
-    check('with the drawer open the top bars are centred left of it and clear of it', !overlap(b.topbar, b.drawer) && Math.abs((b.topbar.left + b.topbar.right) / 2 - (1280 - 170) / 2) <= 1, JSON.stringify(b));
+    check('with the drawer open the top bars stay in the middle, clear of it above it', !overlap(b.topbar, b.drawer) && Math.abs((b.topbar.left + b.topbar.right) / 2 - 640) <= 1, JSON.stringify(b));
     // Folders: in, deeper, back by the path; the path never goes above the root.
     await clickAt(...await mid(card('sub'))); await sleep(500);
     check('a folder card opens the folder', (await cards()).join() === 'folder:deep,image:blue.png' && (await crumbs()).join('/') === 'library-root/sub', (await cards()).join());
@@ -1815,7 +1812,7 @@ module.exports = async (ctx) => {
     // (A picture of the library is read by the main process, then decoded: it is in the drawing a moment after the click.)
     await clickAt(...await mid(card('red.png'))); await pictureIn(n);
     let list = await els(); let im = list.at(-1);
-    check('clicking a card places the image centred on the canvas left of the drawer', list.length === n + 1 && im.type === 'image' && im.width === 600 && im.height === 300 && near1(im.x + im.width / 2, 555) && near1(im.y + im.height / 2, midY) && JSON.stringify(await S('[...s.selectedIds]')) === JSON.stringify([im.id]), JSON.stringify(im && [im.type, im.x, im.y, im.width, im.height]));
+    check('clicking a card places the image centred on the canvas left of the drawer', list.length === n + 1 && im.type === 'image' && im.width === 600 && im.height === 300 && near1(im.x + im.width / 2, 385) && near1(im.y + im.height / 2, midY) && JSON.stringify(await S('[...s.selectedIds]')) === JSON.stringify([im.id]), JSON.stringify(im && [im.type, im.x, im.y, im.width, im.height]));
     check('the drawer stays open after placing', await S('s.libraryOpen') === true && await js(`!document.getElementById('library').hidden`));
     // Drag: lands where it is let go, at 200% and scrolled.
     await js(`(() => { window.__konaiDebug.state.view = { zoom: 2, scrollX: -100, scrollY: -50 }; })()`);
@@ -1835,7 +1832,7 @@ module.exports = async (ctx) => {
     n = (await els()).length;
     await pasteIn(pngFile(120, 60));
     im = (await els()).at(-1);
-    check('a paste with the mouse off the canvas is centred left of the drawer', (await els()).length === n + 1 && near1(im.x + 60, 555) && near1(im.y + 30, midY), JSON.stringify(im && [im.x, im.y]));
+    check('a paste with the mouse off the canvas is centred left of the drawer', (await els()).length === n + 1 && near1(im.x + 60, 385) && near1(im.y + 30, midY), JSON.stringify(im && [im.x, im.y]));
     // Errors: a file gone since the list was made.
     await hideToast();
     fs.renameSync(path.join(libDir, 'small.png'), path.join(libDir, 'small.moved'));
@@ -1843,7 +1840,7 @@ module.exports = async (ctx) => {
     await clickAt(...await mid(card('small.png'))); await toastShown();
     check('a card whose file is gone places nothing and says so in Japanese', (await els()).length === n && (await toastText()).includes('見つかりません'), await toastText());
     const tb = await js(`(() => { const r = document.getElementById('toast').getBoundingClientRect(); return (r.left + r.right) / 2; })()`);
-    check('the toast is centred left of the drawer', Math.abs(tb - 555) <= 1, String(tb));
+    check('the toast is centred left of the drawer', Math.abs(tb - 385) <= 1, String(tb));
     fs.renameSync(path.join(libDir, 'small.moved'), path.join(libDir, 'small.png'));
     // Editing the description and tags.
     await rightClick(...(await mid(card('icon.svg'))).map(Math.round));
@@ -1886,9 +1883,9 @@ module.exports = async (ctx) => {
     im = (await els()).at(-1);
     check('clicking a placeholder card still places the picture', (await els()).length === n + 1 && im.type === 'image' && near1(im.width, 30) && near1(im.height, 20), JSON.stringify(im && [im.type, im.width, im.height]) + ' ' + await toastText());
     await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
-    // The card size: 46–148, saved.
-    await js(`(() => { const r = document.getElementById('library-size'); r.value = '60'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await soon('the size slider sets the card size and saves it', async () => await js(`document.querySelector('#library-grid .lib-card').getBoundingClientRect().width`) === 60 && (await prefsNow()).libraryCardSize === 60 && await js(`[document.getElementById('library-size').min, document.getElementById('library-size').max].join()`) === '46,148');
+    // The card size: 70–200, saved.
+    await js(`(() => { const r = document.getElementById('library-size'); r.value = '150'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await soon('the size slider sets the card size and saves it', async () => await js(`document.querySelector('#library-grid .lib-card').getBoundingClientRect().width`) === 150 && (await prefsNow()).libraryCardSize === 150 && await js(`[document.getElementById('library-size').min, document.getElementById('library-size').max].join()`) === '70,200');
     // 「フォルダを変更…」 asks for a folder; cancelling keeps the root.
     await click('#library-choose'); await sleep(400); // nothing changes on a cancel: there is no state to wait for
     await soon('cancelling 「フォルダを変更…」 keeps the folder', async () => (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root' && (await cards()).length === 8);
@@ -1920,7 +1917,7 @@ module.exports = async (ctx) => {
     check('in a narrow window the drawer and the top bars do not overlap and both stay on screen', !overlap(b.topbar, b.drawer) && b.topbar.left >= 0 && b.topbar.right <= b.width && b.drawer.right === b.width && b.drawer.left >= 0, JSON.stringify(b));
     win.setContentSize(ww, wh); await sleep(500);
     b = await boxes();
-    check('back at 1280px the top bars are centred left of the drawer again', !overlap(b.topbar, b.drawer) && Math.abs((b.topbar.left + b.topbar.right) / 2 - 555) <= 1, JSON.stringify(b));
+    check('back at 1280px the top bars are in the middle, clear of the drawer', !overlap(b.topbar, b.drawer) && Math.abs((b.topbar.left + b.topbar.right) / 2 - 640) <= 1, JSON.stringify(b));
     // Ctrl+L: not while typing in the search box; otherwise it closes the drawer and the bars go back to the middle.
     await js(`document.getElementById('library-search').focus()`);
     await key('l', ['control']); await sleep(200);
@@ -5226,7 +5223,7 @@ module.exports = async (ctx) => {
     if (await S('s.libraryOpen')) { await click('#library-button'); await sleep(300); }
     await click('#library-button'); await sleep(900);
     // Small cards, so that all of them are in sight whatever the steps before left.
-    await js(`(() => { const r = document.getElementById('library-size'); r.value = '70'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(300);
+    await js(`(() => { const r = document.getElementById('library-size'); r.value = '96'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(300);
     // (Waited for: a card is listed a moment after what lists it — a folder read, a search, a filter taken off.)
     const mid = (selector) => until(`${selector} to be shown`, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`, 5000);
     const cards = () => js(`[...document.querySelectorAll('#library-grid .lib-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.lib-name').textContent + (c.querySelector('.lib-star') ? '★' : '') + (c.querySelector('.lib-folder') ? '@' + c.querySelector('.lib-folder').textContent : ''))`);
@@ -5296,8 +5293,7 @@ module.exports = async (ctx) => {
     await soon('a library taken off the list is gone from the row; its folder is as it was', async () => (await chips()).join() === 'lib-mine*,ネットワーク班,すべて,＋' && fs.existsSync(path.join(mine, 'cloud', 'queue.svg')) && settingsNow().libraries.length === 2, async () => (await chips()).join());
     await rightClick(...await mid('#library-switch [data-library="lib-team"]')); await pickItem('removeLibrary');
     await soon('with one library left there is no すべて', async () => (await chips()).join() === 'lib-mine*,＋' && (await cards()).join() === 'folder:cloud,image:database.svg,image:server.svg★,image:user.svg', async () => (await chips()).join() + ' ' + (await cards()).join());
-    // In its 170px nothing reaches out of the drawer or over its neighbour, every control can be pressed, and the
-    // pictures stand two abreast, or one as wide as there is room for with the slider at its end: long names and tags, many pictures (the scroll bar shown), a low window.
+    // Both drawers in four windows (rightDrawers.cjs). The library with long names and tags and many pictures.
     const wide = path.join(profile, 'lib-とても長い名前の素材のフォルダ-with-a-long-name');
     for (let i = 0; i < 14; i++) put(wide, `絵の名前がとても長いもの-${i}.svg`, tile(['#3b82f6', '#ef4444', '#8b5cf6', '#10b981'][i % 4], String(i)));
     put(wide, 'フォルダの名前もとても長いもの/one.svg', tile('#f59e0b', '1'));
@@ -5307,42 +5303,7 @@ module.exports = async (ctx) => {
     await click('#library-refresh');
     await clickAt(...await mid(`#library-switch [data-library="${wideId}"]`));
     await until('the pictures with long names are listed', `document.querySelectorAll('#library-grid .lib-card').length === 15`);
-    const fits = () => js(`(() => {
-      const bad = [], d = document.getElementById('library').getBoundingClientRect(), grid = document.getElementById('library-grid');
-      const shown = [...document.querySelectorAll('#library button, #library input, #library h2, #library-count')].filter((e) => e.getClientRects().length);
-      const name = (e) => e.id || e.dataset.tag || e.dataset.path || e.textContent;
-      // What is seen of each: cut by the parts that scroll.
-      const seen = shown.map((e) => { let { left, right, top, bottom } = e.getBoundingClientRect(); const all = { left, right };
-        for (let p = e.parentElement; p && p.id !== 'library'; p = p.parentElement) if (getComputedStyle(p).overflowY !== 'visible') { const r = p.getBoundingClientRect(); top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom); }
-        return { e, all, left, right, top, bottom }; }).filter((r) => r.bottom - r.top > 4);
-      for (const r of seen) {
-        if (r.all.left < d.left || r.all.right > d.right || r.bottom > d.bottom + 1) bad.push('out of the drawer: ' + name(r.e));
-        const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-        if (!r.e.contains(hit)) bad.push('not pressed: ' + name(r.e));
-      }
-      seen.forEach((r, i) => { for (const q of seen.slice(i + 1)) if (r.left < q.right - 0.5 && q.left < r.right - 0.5 && r.top < q.bottom - 0.5 && q.top < r.bottom - 0.5) bad.push('over each other: ' + name(r.e) + ' / ' + name(q.e)); });
-      for (const id of ['library', 'library-switch', 'library-body', 'library-crumbs', 'library-tags', 'library-grid', 'library-choose', 'library-refresh', 'library-count']) { const e = document.getElementById(id); if (e.scrollWidth > e.clientWidth) bad.push('wider than its room: ' + id); }
-      const cards = [...grid.querySelectorAll('.lib-card')], top = cards[0].getBoundingClientRect().top;
-      return { width: d.width, columns: cards.filter((c) => c.getBoundingClientRect().top === top).length, cardWidth: cards[0].getBoundingClientRect().width, scrolls: grid.scrollHeight > grid.clientHeight, gridHeight: grid.clientHeight, bad };
-    })()`);
-    const setSize = (v) => js(`(() => { const r = document.getElementById('library-size'); r.value = '${v}'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    const [fitW, fitH] = win.getContentSize();
-    for (const [w, h, size, columns] of [[fitW, fitH, 70, 2], [fitW, fitH, 46, 3], [fitW, fitH, 148, 1], [700, 480, 70, 2], [700, 480, 148, 1]]) {
-      await setSize(size);
-      win.setContentSize(w, h); await until(`the page is ${w} wide`, `window.innerWidth === ${w} && window.innerHeight === ${h}`); await sleep(400);
-      const f = await fits();
-      check(`the library drawer at ${w} × ${h}, cards of ${size}px: 170px wide, ${columns} abreast, nothing out of it, over another or out of reach`, f.width === 170 && f.columns === columns && f.cardWidth === size && (f.scrolls || size < 70) && f.gridHeight >= 90 && !f.bad.length, JSON.stringify(f));
-      await shot(`5-library-${w}-${size}.png`);
-    }
-    win.setContentSize(fitW, fitH); await until('the page is as wide as before', `window.innerWidth === ${fitW} && window.innerHeight === ${fitH}`);
-    await setSize(70);
-    if (shotDir) {
-      const { nativeTheme } = require('electron');
-      nativeTheme.themeSource = 'dark'; await js(`(() => { window.__konaiDebug.state.background = '#1e1e1e'; })()`); await menuCmd('new'); await js(`(() => { window.__konaiDebug.state.background = '#1e1e1e'; })()`);
-      await clickAt(...await mid(card('絵の名前がとても長いもの-1.svg'))); await sleep(600);
-      await shot('5-library-dark.png');
-      nativeTheme.themeSource = 'system';
-    }
+    await require('./rightDrawers.cjs')({ win, js, clickAt, mid, mouse, pointerAt, pasteIn, pictureIn, els, pngFile, check, sleep, until, shot, menuCmd, picture: card('絵の名前がとても長いもの-0.svg') });
     for (const l of (await lib('k.libraryLibraries()')).filter((l) => l.path !== mine)) await lib(`k.libraryRemove(${JSON.stringify(l.id)})`);
     await click('#library-button'); await sleep(300);
     await menuCmd('new');
