@@ -36,7 +36,7 @@ const api: KonaiApi = {
   workSetAside: (id) => ipcRenderer.invoke('work-set-aside', id),
   workThrowAway: (id) => ipcRenderer.invoke('work-throw-away', id),
   loadPrefs: () => ipcRenderer.invoke('load-prefs'),
-  savePrefs: (obj) => ipcRenderer.invoke('save-prefs', obj),
+  savePrefs: (prefs, was) => ipcRenderer.invoke('save-prefs', prefs, was),
   /** Raise the page's own copy, cut or paste event, as the keyboard would. */
   editCommand: (name) => ipcRenderer.send('edit-command', name),
   onMenu: (callback) => ipcRenderer.on('menu', (_e, action: string, file?: string) => callback(action, file)),
@@ -93,7 +93,7 @@ const api: KonaiApi = {
   librarySaveMeta: (folder, name, meta, library) => ipcRenderer.invoke('library-save-meta', folder, name, meta, library ?? null),
   libraryChangeMeta: (items, change) => ipcRenderer.invoke('library-change-meta', items, change),
   settingsLoad: (drawing) => ipcRenderer.invoke('settings-load', drawing ?? null),
-  settingsSave: (settings) => ipcRenderer.invoke('settings-save', settings),
+  settingsSave: (settings, was) => ipcRenderer.invoke('settings-save', settings, was),
   settingsExport: (content) => ipcRenderer.invoke('settings-export', content),
   settingsExportFolder: (content) => ipcRenderer.invoke('settings-export-folder', content),
   settingsImport: () => ipcRenderer.invoke('settings-import'),

@@ -21,7 +21,7 @@ import type { Editor } from './editor.ts';
 
 /** A template's picture in a list is at most this many pixels on its long side. */
 const THUMBNAIL_SIDE = 480;
-const SOURCE_LABELS = { project: 'フォルダ', user: '自分', builtin: '同梱' } as const;
+const SOURCE_LABELS = { project: 'フォルダ', user: '自分', builtin: '最初からある' } as const;
 
 type Child = Node | string | null | undefined | false;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Readonly<Record<string, string | boolean | undefined>> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
@@ -358,8 +358,6 @@ export function installTemplateWindow(editor: Editor): void {
         if (await editor.openText(full)) { editor.closeSettings(); editor.fitToScene(true); }
       });
       const isUsual = usual === t.id;
-      const star = h('button', { type: 'button', text: isUsual ? '既定をやめる' : '既定にする', 'data-template-default': t.id, 'data-tip': '新しい図を、このテンプレートの写しで始めます' });
-      star.addEventListener('click', async () => { await editor.setDefaultTemplate(isUsual ? null : t.id); again(); });
       const drop = t.source === 'user' ? h('button', { type: 'button', text: '消す', 'data-template-delete': t.id }) : null;
       drop?.addEventListener('click', async () => {
         const res = api ? await api.templatesDelete(t.id) : null;
@@ -368,9 +366,9 @@ export function installTemplateWindow(editor: Editor): void {
         await reload();
       });
       return h('div', { class: 'tpl-row', 'data-template-row': t.id }, img,
-        h('div', { class: 'tpl-row-text' }, h('strong', { text: t.name }), h('span', { class: 'tpl-source', text: `${SOURCE_LABELS[t.source]}${isUsual ? '・既定' : ''}` }),
+        h('div', { class: 'tpl-row-text' }, h('strong', { text: t.name }), h('span', { class: 'tpl-source', text: `${SOURCE_LABELS[t.source]}${isUsual ? '・新しい図のテンプレート' : ''}` }),
           h('p', { text: [t.description, t.tags.length ? `［${t.tags.join('、')}］` : '', t.slots.length ? `差し替え ${t.slots.length} か所` : ''].filter(Boolean).join('　') })),
-        h('div', { class: 'tpl-row-buttons' }, use, edit, star, drop));
+        h('div', { class: 'tpl-row-buttons' }, use, edit, drop));
     });
     const read = h('button', { type: 'button', text: '読み込む…', id: 'templates-import', 'data-tip': '.konai のファイルを、自分のテンプレートに入れます' });
     read.addEventListener('click', async () => {
@@ -388,7 +386,7 @@ export function installTemplateWindow(editor: Editor): void {
       if (res) tell(res.ok ? `${res.count} 個を書き出しました：${res.path}` : `書き出せませんでした: ${res.error}`, !res.ok);
     });
     return [
-      h('p', { class: 'st-help', text: 'テンプレートは、決まった形の図です。形はテンプレート、見た目（色・線）はテーマで揃えます。作るには、図を描いて「…」→「この図をテンプレートに保存…」。' }),
+      h('p', { class: 'st-help', text: 'テンプレートは、決まった形の図です。形はテンプレート、見た目（色・線）はテーマで揃えます。新しい図をいつも同じテンプレートで始めるには、「基本」で選びます。作るには、図を描いて「…」→「この図をテンプレートに保存…」。' }),
       ...(rows.length ? rows : [h('p', { class: 'tpl-none', text: 'テンプレートがまだありません' })]),
       h('div', { class: 'st-row' }, read, out),
     ];

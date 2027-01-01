@@ -33,7 +33,7 @@ import type { History } from './core/history.ts';
 import type { KindRecord } from './core/kinds.ts';
 import type { Box, DrawElement, ElementStyle, Point } from './core/types.ts';
 import { forgetBlurScratch } from './render.ts';
-import { createEditor, heldBy } from './editor/editor.ts';
+import { createEditor, heldBy, modalWindowOpen } from './editor/editor.ts';
 import type { Editor, EditorState } from './editor/editor.ts';
 import { installText } from './editor/text.ts';
 import { installTopRow } from './editor/topRow.ts';
@@ -76,6 +76,7 @@ import { installShapePicker } from './editor/shapePicker.ts';
 import { installColorPicker } from './editor/colorPicker.ts';
 import { installFill } from './editor/fill.ts';
 import { readFillToolStyle } from './core/fill.ts';
+import { olderPrefs } from './core/prefs.ts';
 
 /** The style fields that may be left out (see core/look.ts). */
 const OPTIONAL_STYLE_KEYS: readonly (keyof ElementStyle)[] = ['cornerRadius', 'fillDensity', 'fillAngle'];
@@ -139,6 +140,8 @@ const MENU_ACTIONS: Partial<Record<string, (file?: string) => unknown>> = {
   new: editor.newFile, open: editor.openFile, recent: (file) => (file ? editor.openRecent(file) : undefined), works: () => editor.chooseWork(), save: () => editor.saveFile(false), saveAs: () => editor.saveFile(true),
   exportPng: editor.exportPng, exportSvg: editor.exportSvg, undo: editor.undo, redo: editor.redo, insertImage: editor.insertImage,
   revert: () => editor.revertToSaved(),
+  // (Not over another window that waits for an answer: the list of drafts, a template to pick… 設定 itself open: it stays as it is.)
+  settings: () => { if (modalWindowOpen()) return; editor.endNudge(); editor.openSettings(); },
 };
 
 /** The commands of the menu that change or save the drawing: not run while the list of drafts lies over it. */
@@ -228,6 +231,9 @@ async function start() {
       ({ minimapOpen: state.minimapOpen } = readNavigatorPrefs(prefs));
       // One drawer at a time: the library's when both were left open.
       state.chatOpen = readChatPrefs(prefs).chatOpen && !state.libraryOpen;
+      // (An older konai-draw's, read in another way this once: written as they are now, all of them.)
+      if (olderPrefs(prefs)) void editor.savePrefs();
+      else editor.prefsRead();
       // What there is to choose from (main/worksIpc.ts: the autosave of an older konai-draw is taken in as a work first).
       const found = await api.worksStart();
       // (What another window has open is not to choose from: with nothing else there, a new drawing.)
@@ -348,7 +354,7 @@ interface KonaiDebug {
   workName: () => string;
   flushWork: () => Promise<void>;
   /** The preferences saved now: done when the file is written (and every save asked for before it). */
-  savePrefs: () => Promise<void> | undefined;
+  savePrefs: () => Promise<boolean> | undefined;
   /** The work the open drawing is kept as (main/works.ts); null: none yet. */
   workId: () => string | null;
   /** Whether a question of the app's is on the screen (unsaved changes, going back to what is saved). */

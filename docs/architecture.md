@@ -357,7 +357,7 @@ version 1（`files` なし）もそのまま読めます。後から足した項
 | 0.9.6 までの自動保存 | `userData/autosave.konai`、`autosave-images/`、`autosave-file.json` | **読むだけ。書かない・消さない**（最初の起動で作業に取り込む。古い版に戻したとき、古い版がそのまま読める）。5.10 |
 | 1 つ目の konai-draw の印 | Windows：名前付きパイプ（設定フォルダから決まる名前。ファイルは無い）。そのほか：`userData/instance.first`（1 つ目のソケットの名前）と `userData/instance.<乱数>.sock`（アプリごとのソケット）。パスが長すぎる・ソケットを置けないときは、一時フォルダの `konai-<設定フォルダのパスのハッシュ>/` | 起動時に作って待ち受け、終了時に消す（`main/instance.ts`）。二重起動の見分けに使う。強制終了で残ったファイルは、次の起動が片付ける。5.10 |
 | 設定 | `userData/prefs.json` | うまくいかなくても無視する |
-| 設定（テーマ・既定・ライブラリの一覧・フォントの並び・AI 向けの項目） | `userData/settings.json` | メインプロセスだけが書く（`main/settingsFile.ts`：書く直前に読み直し、知らない項目を残して、一時ファイル → rename。読めないファイルには書かない）。MCP サーバーは読むだけ |
+| 設定（テーマ・新しい図の始まり方・ライブラリの一覧・フォントの並び・AI の描き方） | `userData/settings.json` | メインプロセスだけが書く（`main/settingsFile.ts`：書く直前に読み直し、変えた項目だけを重ね、知らない項目を残して、一時ファイル → rename。読めないファイルには書かない）。MCP サーバーは読むだけ |
 | 即時反映の状態 | `userData/live.json`（アプリが書く：開いている図・選択）、`userData/live-agent.json`（MCP サーバーが書く：自分が書いた版） | 一時ファイル（`live.json.<8 桁>.tmp`）→ rename。図の中身は入れない。アプリの終了時に `live.json` を空にする。途中で終わった書き込みが残した一時ファイルは、次の起動で片づける |
 | AI チャットの起動の材料 | `userData/chat/mcp-<ページ>-<通し番号>.json`（Claude Code に渡す MCP サーバー：konai-draw だけ）、`userData/chat/prompt-<ページ>-<通し番号>.txt`（追加の指示）。会話ごとに 1 組 | 頼みごとのたびにメインプロセスが書き、会話が終わると消す。残った分は次の起動のときに消す（5.33）。会話の中身は入れない（会話の記録は Claude Code が自分の場所に持つ） |
 | テンプレート（自分） | `userData/templates/*.konai` | メインプロセスだけが書く（`main/templates.ts`：保存の窓・読み込む…。一時ファイル → rename）。MCP サーバーは読むだけ |
@@ -538,7 +538,7 @@ sequenceDiagram
 | `library-change-meta` | Renderer → Main | invoke | 複数の画像に、タグを足す・外す、よく使う印を付ける・外す（それぞれの説明とほかのタグは残す） |
 | `settings-load` / `settings-save` | Renderer → Main | invoke | 設定を読む（自分の `settings.json` と、開いている図のフォルダの設定）／自分の設定を書く（項目ごとに検査。ライブラリの一覧は `library-*` だけが変える） |
 | `settings-export` / `settings-export-folder` / `settings-import` | Renderer → Main | invoke | 設定を `.konai-settings` に書き出す（保存ダイアログ）／選んだフォルダの `konai-draw.settings.json` に書く／ダイアログで選んだ設定ファイルを読んで中身を返す（何を取り込むかは画面で選ぶ） |
-| `confirm-settings` | Renderer → Main | invoke | 設定の画面（テーマを直す・AI（MCP））に、保存していない内容があるまま離れるときの確認。`save` / `discard` / `cancel` を返す |
+| `confirm-settings` | Renderer → Main | invoke | 設定の画面（テーマを直す・AI の描き方）に、保存していない内容があるまま離れるときの確認。`save` / `discard` / `cancel` を返す |
 | `library-missing-folders` | Renderer → Main | invoke | 「AI が使ってよいアイコンの範囲」の行のうち、どこも指していないものを返す |
 | `chat-status` / `chat-send` | Renderer → Main | invoke | Claude Code があるか／開いている図（`approvedPaths` にあるパス）について頼む（20,000 文字まで）。答えは `ok` か、送らなかった理由（`no-claude`・`not-saved`・`busy`・`failed`） |
 | `chat-answer` / `chat-stop` / `chat-reset` / `chat-help` | Renderer → Main | send | 確認への答え（許可・許可しない）／答えを止める／会話を終える／Claude Code の入れ方のページを開く |
@@ -823,7 +823,7 @@ sequenceDiagram
 - **操作の窓口**（`core/ops.ts`）：`{op:"theme", name, restyle?}`、`diagram` の `theme`・`restyle`。`create`・`connect`・`diagram` は、書かれなかったスタイルを役割のスタイルで埋める（囲み枠は `frame`、線は `line`…。`line` の `route`・`arrowheadSize` は線の経路と矢じり）。`style: "accent"`・`style: { role }` は役割の名指し。`restyle` は `restyled`（`roleOf` で役割を見分ける：線、文字、付箋、ほかを含む図形＝枠、それ以外＝箱）。
 - **設定**（`core/settings.ts`）：`readSettings`（項目ごとに検査し、だめな項目だけ既定に落とす）、`layeredSettings`（フォルダの設定を自分の設定に重ねる）、`settingsText`（知らない項目を残して書く）、`effectiveLibraries`、`listedFonts`。受け渡しは `core/settingsExchange.ts`（`exportContent`、`importPlan`、`applyImport`）。
 - **アプリ**：`state.settings`（自分の設定）と `state.settingsLayer`（効いている設定）。`editor.loadSettings()`（起動時、開く・新規・別名保存のあと）。`applyOps` は図のテーマと設定のテーマ・向きを渡す。新規は既定のテーマで始める（`editor.useTheme`：次のスタイル・フォント・背景に入れる）。
-- **設定の画面**（`editor/settingsWindow.ts`、「…」→ 設定…）：テーマ（使う・この図に当てる・複製・直す・消す・今の図から作る・既定）、既定、ライブラリの並び、フォントの並びと表示、AI 向けの項目、書き出し・読み込み。変えたらすぐ `settings-save`（テーマを直す画面と AI 向けの項目は「保存」で。押さずに離れるとき、ウィンドウを閉じるときは `leaveForm` が尋ねる）。
+- **設定の画面**（`editor/settingsWindow.ts`、「…」・「ファイル」→ 設定…）：基本（新しい図のテーマとテンプレート、動き）、テーマ（使う・この図に当てる・複製・直す・消す・今の図から作る）、テンプレート、素材の並び、フォントの並びと表示、AI の描き方、書き出し・読み込み。変えたらすぐ `settings-save`（読んだときの設定も渡し、変えた項目だけを、そのときのファイルに重ねて書く：`mergedSettings`。書き込みは `changeSettingsFile` が 1 つずつ。`save-prefs` も同じ考え：`core/prefs.ts`）（テーマを直す画面と AI の描き方は「保存」で。押さずに離れるとき、ウィンドウを閉じるときは `leaveForm` が尋ねる）。
 
 ### 5.14.2 角の丸さ・塗りの線・紙の色
 

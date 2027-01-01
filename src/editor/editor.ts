@@ -72,7 +72,7 @@ import type { MermaidStore } from '../mermaidStore.ts';
 import { createAutosaveTimer } from '../core/autosaveTimer.ts';
 import type { MermaidDraft } from '../core/mermaidDraft.ts';
 import type { ImageStore } from '../imageStore.ts';
-import type { KonaiApi } from '../konai-api.ts';
+import type { KonaiApi, SavedPrefs } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type { IdTag } from '../core/idTags.ts';
 import type { MenuEntry } from '../contextMenu.ts';
@@ -488,7 +488,9 @@ export interface Editor {
   setTool(tool: Tool): void;
   /** Turn the tool lock on or off and save it. */
   toggleToolLock(): void;
-  savePrefs(): Promise<void> | undefined;
+  savePrefs(): Promise<boolean> | undefined;
+  /** The preferences are in the state as the file has them. */
+  prefsRead(): void;
 
   // Registered by the modules that own them.
   /** panel.ts */
@@ -704,8 +706,6 @@ export interface Editor {
    */
   leaveSettings(): Promise<boolean>;
   settingsKept(): void;
-  /** The template (its id; null: none) a new drawing starts as a copy of: written to the user's settings. */
-  setDefaultTemplate(id: string | null): Promise<void>;
   useTheme(id: string, quiet?: boolean): void;
   /** kindWindow.ts: the 型から作る window. */
   openKinds(): void;
@@ -1561,7 +1561,7 @@ export function createEditor(): Editor {
     editor.updateUi();
   }
 
-  const savePrefs = () => api?.savePrefs({
+  const prefsNow = (): SavedPrefs => ({
     currentStyle: state.currentStyle, currentFont: state.currentFont, konaiFont: true, currentNoteStyle: state.currentNoteStyle,
     currentBlurStyle: state.currentBlurStyle, currentBlockArrowStyle: state.currentBlockArrowStyle,
     currentHighlightStyle: state.currentHighlightStyle, currentFreeshapeStyle: state.currentFreeshapeStyle,
@@ -1577,6 +1577,14 @@ export function createEditor(): Editor {
     layoutGap: state.layoutGap, layoutDirection: state.layoutDirection, minimapOpen: state.minimapOpen,
     chatOpen: state.chatOpen, scratchpadOpen: state.scratchpadOpen,
   });
+  /** The preferences as this window read or last saved them: only what it changes is written (another window may have saved others). Null: not read. */
+  let prefsWere: SavedPrefs | null = null;
+  const prefsRead = () => { prefsWere = structuredClone(prefsNow()); };
+  const savePrefs = () => {
+    const now = structuredClone(prefsNow()), was = prefsWere;
+    prefsWere = now;
+    return api?.savePrefs(now, was);
+  };
 
   const editor: Editor = {
     canvas, ctx, rc, textArea, panel, api, state, history, images, mermaids,
@@ -1586,7 +1594,7 @@ export function createEditor(): Editor {
     nudging: false,
     pointerScreen: null,
     selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave, flushAtClose, workRenamed, leaveWork, workFresh, keepWork, workKept, workId: () => workId, workName: () => workName, workNamed, workUpToDate, setMermaidDraft, dropMermaidDraft, mermaidDraftGone: () => dropping, mermaidDraft: () => draft, changeCount,
-    sceneText, markChanged, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
+    sceneText, markChanged, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, prefsRead, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),
     applyStyles: notInstalled('applyStyles'),
@@ -1674,7 +1682,6 @@ export function createEditor(): Editor {
     leaveSettings: () => Promise.resolve(true),
     settingsKept: () => undefined,
     closeSettings: notInstalled('closeSettings'),
-    setDefaultTemplate: notInstalled('setDefaultTemplate'),
     useTheme: notInstalled('useTheme'),
     reloadLibrary: notInstalled('reloadLibrary'),
     openPaper: notInstalled('openPaper'),

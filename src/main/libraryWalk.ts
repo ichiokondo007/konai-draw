@@ -1,6 +1,7 @@
 // The library's folders read from disk, without Electron: listing a folder, walking the whole root, and where
 // the root is saved. Used by the main process (library.ts) and by the MCP server (src/mcp/).
 import path from 'node:path';
+import { readOrNone } from './readOrNone.ts';
 import fs from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import { LIBRARY_META_FILE, emptyLibraryMeta, iconFolderPlaces, itemMeta, joinRelPath, libraryMime, mapWithLimit, parseLibraryMeta } from '../core/library.ts';
@@ -36,10 +37,16 @@ const isHidden = (name: string): boolean => name.startsWith('.');
 /** Folders are sorted the same way everywhere: by name, numbers in order. */
 export const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name, undefined, { numeric: true });
 
-/** The root as saved in `rootFile` (an absolute path), or null. */
-export async function savedLibraryRoot(rootFile: string): Promise<string | null> {
+/** The root as saved in `rootFile` (an absolute path), or null. `toChange`: the list made from it is to be written — one that is there and cannot be read is thrown, not taken for none. */
+export async function savedLibraryRoot(rootFile: string, toChange = false): Promise<string | null> {
+  let text: string | null = null;
   try {
-    const data: unknown = JSON.parse(await fs.readFile(rootFile, 'utf8'));
+    text = await readOrNone(rootFile);
+  } catch (err) {
+    if (toChange) throw err;
+  }
+  try {
+    const data: unknown = JSON.parse(text ?? '{}');
     if (data && typeof data === 'object' && 'root' in data && typeof data.root === 'string' && path.isAbsolute(data.root)) return data.root;
   } catch {
     // No root yet, or a damaged file.
@@ -56,8 +63,9 @@ export async function readMeta(folderReal: string): Promise<{ meta: LibraryMeta;
   let st;
   try {
     st = await fs.lstat(file);
-  } catch {
-    return { meta: emptyLibraryMeta(), error: null };
+  } catch (err) {
+    const gone = err instanceof Error && 'code' in err && err.code === 'ENOENT';
+    return { meta: emptyLibraryMeta(), error: gone ? null : err instanceof Error ? err.message : String(err) };
   }
   if (!st.isFile()) return { meta: emptyLibraryMeta(), error: `${LIBRARY_META_FILE} is not a regular file` };
   if (st.size > MAX_META_BYTES) return { meta: emptyLibraryMeta(), error: `${LIBRARY_META_FILE} is too large` };

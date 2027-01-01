@@ -11,7 +11,7 @@
 //     "mcp": { "renderMaxSide": 1600, "iconFolders": ["aws", "team:network"], "instructions": "…" } }
 import { DEFAULT_FONT, FONTS, isFontId } from './fonts.ts';
 import type { FontInfo } from './fonts.ts';
-import { MAX_THEMES, isThemeId, readTheme } from './theme.ts';
+import { BUILTIN_THEMES, MAX_THEMES, freeThemeId, isThemeId, readTheme } from './theme.ts';
 import type { Theme } from './theme.ts';
 import type { FlowDirection } from './types.ts';
 
@@ -143,6 +143,54 @@ export type LayeredItem = 'theme' | 'direction' | 'template' | 'fonts' | 'render
 export function overruled(user: Settings, layered: Settings, items: readonly LayeredItem[]): LayeredItem[] {
   const of = (s: Settings, i: LayeredItem): unknown => (i === 'fonts' ? s.fonts : i === 'renderMaxSide' || i === 'iconFolders' ? s.mcp[i] : s.defaults[i]);
   return items.filter((i) => JSON.stringify(of(user, i)) !== JSON.stringify(of(layered, i)));
+}
+
+/** A list of names as it is `now`, with what was taken out of it and put into it between `was` and `next`. */
+function relisted(was: readonly string[], next: readonly string[], now: readonly string[]): string[] {
+  return [...now.filter((id) => next.includes(id) || !was.includes(id)), ...next.filter((id) => !was.includes(id) && !now.includes(id))];
+}
+
+/**
+ * The settings to write when a page changed `was` (as it had read them) into `next`, and the file says `now` —
+ * another window may have written meanwhile: only the items changed are laid over `now`. A theme is one item; a new
+ * one whose id somebody else's new theme took meanwhile is given a free id. (The libraries stay as they are: the
+ * library's own to change.)
+ */
+export function mergedSettings(was: Settings, next: Settings, now: Settings): Settings {
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  const pick = <T>(a: T, b: T, c: T): T => (same(a, b) ? c : b);
+  const gone = was.themes.filter((t) => !next.themes.some((n) => n.id === t.id)).map((t) => t.id);
+  const themes = now.themes.filter((t) => !gone.includes(t.id));
+  const renamed = new Map<string, string>();
+  for (const theme of next.themes) {
+    const before = was.themes.find((t) => t.id === theme.id), at = themes.findIndex((t) => t.id === theme.id);
+    if (same(before, theme)) continue;
+    if (at >= 0 && (before || same(themes[at], theme))) themes[at] = theme;
+    else if (themes.length < MAX_THEMES) {
+      const id = at < 0 ? theme.id : freeThemeId(theme.id, [...BUILTIN_THEMES, ...themes, ...next.themes].map((t) => t.id));
+      if (id !== theme.id) renamed.set(theme.id, id);
+      themes.push({ ...theme, id });
+    }
+  }
+  const d = { was: was.defaults, next: next.defaults, now: now.defaults }, m = { was: was.mcp, next: next.mcp, now: now.mcp };
+  const mine = !same(d.was.theme, d.next.theme) && d.next.theme !== null;
+  /** The theme chosen was taken away elsewhere meanwhile: the choice is not made. */
+  const lost = mine && was.themes.some((t) => t.id === d.next.theme) && !themes.some((t) => t.id === d.next.theme);
+  const theme = lost ? d.now.theme : mine && d.next.theme !== null ? renamed.get(d.next.theme) ?? d.next.theme : pick(d.was.theme, d.next.theme, d.now.theme);
+  return {
+    defaults: {
+      // (A theme taken away is no new drawing's.)
+      theme: theme !== null && (!mine || lost) && gone.includes(theme) ? null : theme,
+      direction: pick(d.was.direction, d.next.direction, d.now.direction), template: pick(d.was.template, d.next.template, d.now.template),
+    },
+    themes,
+    libraries: now.libraries,
+    fonts: { order: pick(was.fonts.order, next.fonts.order, now.fonts.order), hidden: relisted(was.fonts.hidden, next.fonts.hidden, now.fonts.hidden) },
+    mcp: {
+      renderMaxSide: pick(m.was.renderMaxSide, m.next.renderMaxSide, m.now.renderMaxSide), iconFolders: pick(m.was.iconFolders, m.next.iconFolders, m.now.iconFolders),
+      instructions: pick(m.was.instructions, m.next.instructions, m.now.instructions),
+    },
+  };
 }
 
 /**

@@ -107,6 +107,20 @@ test('a list that cannot be written throws nothing, and is written once it can b
   assert.equal(paths(readRecent(await fs.readFile(file, 'utf8')) ?? []), '/c.konai /b.konai /a.konai');
 });
 
+test('a list that is there and cannot be read is not written over; what was added is put to it once it can be', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async (t) => {
+  const file = path.join(await folder(t), 'recent.json'), text = recentText([f('/old.konai')]);
+  await fs.writeFile(file, text);
+  await fs.chmod(file, 0);
+  const recent = createRecent(file, () => undefined);
+  await recent.load();
+  await recent.add(f('/a.konai'));
+  assert.equal(paths(recent.list()), '/a.konai');
+  await fs.chmod(file, 0o600);
+  assert.equal(await fs.readFile(file, 'utf8'), text);
+  await recent.add(f('/b.konai'));
+  assert.equal(paths(readRecent(await fs.readFile(file, 'utf8')) ?? []), '/b.konai /a.konai /old.konai');
+});
+
 test('a chosen file: there, gone, or its place does not answer — and few such questions are ever put', async () => {
   const fails = (code: string) => (): Promise<never> => Promise.reject(Object.assign(new Error(code), { code }));
   assert.deepEqual(await createLook(async () => '/real/a')('/a'), { look: 'there', real: '/real/a' });

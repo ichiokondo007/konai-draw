@@ -772,9 +772,13 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #settings-pane input[type="color"] { width: 32px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 #settings-pane input[type="color"][hidden] { display: none; }
 #settings-message { margin: 0; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--accent); overflow-wrap: anywhere; }
-#settings-message.st-bad, #settings-message .st-bad { color: #b42318; }
+#settings-message.st-bad, #settings-message .st-bad, #settings-pane .st-bad { color: #b42318; }
+#settings-pane select { max-width: 100%; }
 .st-help { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .st-over { color: #7a5200; }
+.st-help[hidden] { display: none; }
+.st-pair { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.st-group { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .st-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .st-end { justify-content: flex-end; }
 .st-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); max-width: 320px; }
@@ -785,20 +789,23 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .st-theme-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .st-theme-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
 .st-theme-desc { color: var(--muted); font-size: 12px; }
-#settings-pane code { font: 11px ui-monospace, monospace; color: var(--muted); }
 .st-badge { padding: 1px 6px; border-radius: 9px; background: var(--hover); color: var(--muted); font-size: 11px; }
 .st-badge.st-on { background: var(--accent-soft); color: var(--accent); }
 .st-acts { display: flex; flex-wrap: wrap; gap: 4px; }
 .st-line { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
 .st-line .st-sample { width: 88px; height: 40px; }
 .st-grow { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.st-call { color: var(--muted); font-size: 11px; }
 .st-path { flex-basis: 100%; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .st-font-sample { font-size: 18px; min-width: 96px; }
 .st-form-head { display: flex; gap: 12px; align-items: flex-start; }
-.st-form-top { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.st-form-top { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .st-form-top .st-field input[type="text"] { width: 100%; }
 .st-roles { border-collapse: collapse; font-size: 12px; }
-.st-roles th, .st-roles td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.st-roles th, .st-roles td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+.st-roles th { white-space: nowrap; }
+/* (What a cell holds goes on below when the window has no room for it beside.) */
+.st-roles td > * { margin: 1px 4px 1px 0; }
 .st-roles thead th { color: var(--muted); font-weight: 500; }
 .st-colour { display: inline-flex; align-items: center; gap: 4px; }
 .st-ticks { display: flex; flex-direction: column; gap: 4px; }
@@ -870,6 +877,22 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .wk-recent .wk-open { flex: none; }
 .wk-none { margin: 12px 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 #works-message { margin: 0 14px 10px; color: #b42318; font-size: 13px; overflow-wrap: anywhere; }
+
+/* A narrow window: the theme's table as a block for each thing drawn, its fields under each other's names. */
+@media (max-width: 900px) {
+  #settings-tabs { width: 140px; padding: 8px 6px; }
+  #settings-tabs button { padding: 0 6px; font-size: 12px; white-space: nowrap; }
+  .st-form-head { flex-wrap: wrap; }
+  .st-form-top { flex-basis: 260px; }
+  .st-roles, .st-roles tbody, .st-roles tr { display: block; }
+  .st-roles thead { display: none; }
+  .st-roles tr { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .st-roles th, .st-roles td { display: block; padding: 2px 0; border: 0; }
+  .st-roles td:empty { display: none; }
+  .st-roles td::before { content: attr(data-name); display: inline-block; width: 84px; color: var(--muted); }
+  #settings-pane .tpl-row { grid-template-columns: 96px 1fr; }
+  #settings-pane .tpl-row-buttons { grid-column: 2; max-width: none; justify-content: flex-start; }
+}
 
 /* テンプレート: the pick-and-place window, the save window, and the list in the settings (src/editor/templateWindow.ts). */
 #template-backdrop { position: fixed; inset: 0; z-index: 22; background: rgba(17, 24, 39, 0.18); }

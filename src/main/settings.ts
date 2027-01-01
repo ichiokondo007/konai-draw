@@ -6,10 +6,10 @@ import { ipcMain } from 'electron';
 import type { OpenDialogOptions, OpenDialogReturnValue, SaveDialogOptions, SaveDialogReturnValue, WebContents } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { PROJECT_SETTINGS_FILE, SETTINGS_FILE, parseSettingsText, readSettings } from '../core/settings.ts';
+import { PROJECT_SETTINGS_FILE, SETTINGS_FILE, mergedSettings, parseSettingsText, readSettings } from '../core/settings.ts';
 import { SETTINGS_EXPORT_EXTENSION, exportContent } from '../core/settingsExchange.ts';
 import type { ImportedSettings, SettingsFailure, SettingsLoaded } from '../konai-api.ts';
-import { readSettingsFile, writeSettingsFile } from './settingsFile.ts';
+import { changeSettingsFile, readSettingsFile } from './settingsFile.ts';
 
 interface Deps {
   userFile(name: string): string;
@@ -70,13 +70,12 @@ export function registerSettingsIpc(deps: Deps): void {
   });
 
   // The user's settings written: each item checked; the libraries are the library's own to change (see library.ts).
-  ipcMain.handle('settings-save', async (_e, raw: unknown): Promise<{ ok: true } | SettingsFailure> => {
-    if (!isObject(raw)) return fail('invalid');
-    const now = await readSettingsFile(file);
-    // A file that cannot be read is left alone rather than written over.
-    if (now.error) return fail(`settings.json を読めないため、書き込みません: ${now.error}`);
+  // `was`: the settings as the page had read them — only what it changed is laid over what the file holds now, so
+  // what another window wrote meanwhile stays.
+  ipcMain.handle('settings-save', async (_e, raw: unknown, was: unknown): Promise<{ ok: true } | SettingsFailure> => {
+    if (!isObject(raw) || !isObject(was)) return fail('invalid');
     try {
-      await writeSettingsFile(file, { ...readSettings(raw), libraries: now.settings.libraries });
+      await changeSettingsFile(file, (now) => mergedSettings(readSettings(was), readSettings(raw), now));
       return { ok: true };
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err));

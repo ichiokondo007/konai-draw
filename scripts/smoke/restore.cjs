@@ -5375,12 +5375,20 @@ module.exports = async (ctx) => {
     const tab = async (id) => { await click(`#settings-tabs [data-tab="${id}"]`); await sleep(300); };
     const act = async (theme, name) => { await click(`#settings-pane .st-theme[data-theme="${theme}"] [data-act="${name}"]`); await sleep(600); };
     const themeIds = () => js(`[...document.querySelectorAll('#settings-pane .st-theme')].map((t) => t.dataset.theme + ':' + [...t.querySelectorAll('[data-act]')].map((b) => b.dataset.act).join('/'))`);
-    check('設定 opens on the themes: the five that come with konai-draw, to use, lay on, copy or make the default (not to change or remove)', await js(`!document.getElementById('settings').hidden`)
-      && (await themeIds()).join() === 'standard:use/apply/copy/default,mono:use/apply/copy/default,spec:use/apply/copy/default,pop:use/apply/copy/default,pencil:use/apply/copy/default', (await themeIds()).join());
+    const tabsNow = await js(`[...document.querySelectorAll('#settings-tabs button')].map((b) => b.textContent).join()`);
+    check('設定 opens on 基本, the first of its panes', await js(`!document.getElementById('settings').hidden`) && tabsNow === '基本,テーマ,テンプレート,素材,フォント,AI の描き方,書き出し・読み込み' && await js(`document.querySelector('#settings-tabs [aria-selected="true"]').textContent`) === '基本', tabsNow);
+    const options = (id) => js(`[...document.getElementById(${JSON.stringify(id)}).options].map((o) => o.text).join()`);
+    check('基本: a new drawing goes on with the look used before, or starts in a theme; blank, or as a template', (await options('settings-default-theme')).startsWith('前に使った見た目のまま,標準,') && (await options('settings-default-template')).startsWith('なし（白紙）,') && (await options('settings-default-template')).split(',').length > 10, await options('settings-default-template'));
+    // (The words are for people who know no technical ones: in no pane is there an id, a "render" or a token.)
+    const technical = [];
+    for (const id of ['defaults', 'themes', 'templates', 'libraries', 'fonts', 'ai', 'handon']) { await tab(id); const words = await js(`document.getElementById('settings').textContent`); const m = words.match(/render|トークン|MCP|既定|(^|[^a-z])id([^a-z]|$)/i); if (m) technical.push(`${id}: ${m[0]}`); }
+    check('設定: no technical words in any pane', technical.length === 0, technical.join(' / '));
+    await tab('themes');
+    check('テーマ: the five that come with konai-draw, to use, lay on or copy (not to change or remove)', (await themeIds()).join() === 'standard:use/apply/copy,mono:use/apply/copy,spec:use/apply/copy,pop:use/apply/copy,pencil:use/apply/copy', (await themeIds()).join());
     await shot('5-settings-themes.png');
     // Copy a theme, change it, save it.
     await act('pop', 'copy');
-    check('複製 opens the copy to change, under a free id', await js(`document.getElementById('settings-theme-name').value`) === 'ポップ のコピー' && (await text('#settings-pane .st-help')).includes('pop-2'));
+    check('複製 opens the copy to change, under a free id', await js(`document.getElementById('settings-theme-name').value`) === 'ポップ のコピー');
     await setValue('#settings-theme-name', '社内ポップ');
     await setValue('#settings-theme-desc', '社内資料の色');
     await setValue('[data-field="box-fill"]', '#ffe4b5');
@@ -5392,10 +5400,12 @@ module.exports = async (ctx) => {
     let own = settingsNow().themes;
     check('a changed copy is saved as the user\'s own theme in settings.json; what else the file holds stays', own.length === 1 && own[0].id === 'pop-2' && own[0].name === '社内ポップ' && own[0].description === '社内資料の色' && own[0].roles.box.backgroundColor === '#ffe4b5' && own[0].roles.box.strokeColor === '#8b4513'
       && own[0].roles.line.route === 'elbow' && own[0].font === 'yomogi' && JSON.stringify(settingsNow().libraries) === JSON.stringify(start.libraries ?? []) && (await said()).includes('社内ポップ'), JSON.stringify(own).slice(0, 400));
-    check('the user\'s own theme can be changed and removed too', (await themeIds()).at(-1) === 'pop-2:use/apply/copy/edit/delete/default', (await themeIds()).at(-1));
+    check('the user\'s own theme can be changed and removed too', (await themeIds()).at(-1) === 'pop-2:use/apply/copy/edit/delete', (await themeIds()).at(-1));
     // Make it the default; lay it on this drawing.
-    await act('pop-2', 'default');
-    check('既定にする keeps the default theme in settings.json', settingsNow().defaults.theme === 'pop-2' && (await text('#settings-pane .st-theme[data-theme="pop-2"] .st-badge.st-on')) === '既定');
+    await tab('defaults');
+    await setValue('#settings-default-theme', 'pop-2', 'change'); await sleep(600);
+    await tab('themes');
+    check('基本: the theme of a new drawing is kept in settings.json, and marked in the list', settingsNow().defaults.theme === 'pop-2' && (await text('#settings-pane .st-theme[data-theme="pop-2"] .st-badge.st-on')) === '新しい図のテーマ');
     await act('pop-2', 'apply');
     check('この図に当てる lays the theme on the drawing and closes the window', await js(`document.getElementById('settings').hidden`) && await S('s.theme') === 'pop-2' && (await by('web')).backgroundColor === '#ffe4b5' && (await by('web>api')).route === 'straight' && (await toastText()).includes('社内ポップ'), JSON.stringify(await by('web')).slice(0, 200));
     await shot('5-settings-theme-applied.png');
@@ -5410,6 +5420,7 @@ module.exports = async (ctx) => {
     await apply([{ op: 'update', id: 'n1', set: { backgroundColor: '#c6f6d5', strokeColor: '#22543d' } }, { op: 'update', id: 'n2', set: { backgroundColor: '#c6f6d5', strokeColor: '#22543d' } }]);
     const openSettings = async () => { await click('#more-button'); await sleep(250); await click('#more-menu [data-item="settings"]'); await sleep(700); };
     await openSettings();
+    await tab('themes');
     await click('#settings-theme-from-drawing'); await sleep(400);
     check('今の図からテーマを作る reads the looks most used', await js(`document.querySelector('[data-field="box-fill"]').value`) === '#c6f6d5' && await js(`document.querySelector('[data-field="box-stroke"]').value`) === '#22543d' && await js(`document.getElementById('settings-theme-name').value`) === '図から作ったテーマ' && (await said()).includes('図全体'));
     await setValue('#settings-theme-name', '緑の図');
@@ -5420,9 +5431,17 @@ module.exports = async (ctx) => {
     check('使う gives the next shapes the theme\'s look', await S('s.theme') === 'my-theme' && await S('s.currentStyle.backgroundColor') === '#c6f6d5' && (await toastText()).includes('緑の図'));
     // The defaults.
     await tab('defaults');
-    await setValue('#settings-default-direction', 'LR', 'change'); await sleep(600);
-    check('既定: the direction is kept, and a diagram that names none on a drawing that has none runs that way', settingsNow().defaults.direction === 'LR' && settingsNow().defaults.theme === 'pop-2');
+    await setValue('#settings-default-template', 'three-tier', 'change'); await sleep(600);
+    check('基本: the template of a new drawing is kept, the theme stays', settingsNow().defaults.template === 'three-tier' && settingsNow().defaults.theme === 'pop-2' && (await said()).includes('テンプレートを「'), JSON.stringify(settingsNow().defaults));
     await shot('5-settings-defaults.png');
+    await setValue('#settings-default-template', '', 'change'); await sleep(600);
+    check('基本: なし（白紙） takes it back', !('template' in settingsNow().defaults));
+    // One that is not there (any more) is shown as it is kept, and not lost.
+    fs.writeFileSync(settingsFile, JSON.stringify({ ...settingsNow(), defaults: { ...settingsNow().defaults, template: 'gone-away' }, mcp: { renderMaxSide: 1200 } }));
+    await click('#settings-close'); await sleep(300);
+    await openSettings();
+    check('基本: a template that is not there is shown, as it is kept', await js(`document.getElementById('settings-default-template').selectedOptions[0].text`) === 'gone-away（今はありません）');
+    await setValue('#settings-default-template', '', 'change'); await sleep(600);
     // The fonts: order and hidden.
     await tab('fonts');
     await click('#settings-pane [data-font="klee-one"] [data-act="up"]'); await sleep(600);
@@ -5431,7 +5450,11 @@ module.exports = async (ctx) => {
     await shot('5-settings-fonts.png');
     // The AI's items.
     await tab('ai');
-    await setValue('#settings-render-side', '1000');
+    check('AI: a size a file says that is none of the three is shown, and kept when something else is saved', await js(`document.getElementById('settings-render-side').value`) === '1200' && await options('settings-render-side') === '小（1000）,ふつう（1600）,大（2400）,今の大きさ（1200）', await options('settings-render-side'));
+    await setValue('#settings-default-direction', 'LR', 'change');
+    await click('#settings-ai-save'); await sleep(600);
+    check('AI: the direction of its boxes is kept (a diagram that names none on a drawing that has none runs that way)', settingsNow().defaults.direction === 'LR' && settingsNow().defaults.theme === 'pop-2' && settingsNow().mcp.renderMaxSide === 1200, JSON.stringify(settingsNow().defaults));
+    await setValue('#settings-render-side', '1000', 'change');
     await setValue('#settings-icon-folders', 'aws\nteam:network\n');
     await setValue('#settings-instructions', 'ラベルは日本語で。色はテーマに任せる。');
     const reach = await js(`document.getElementById('settings-instructions-help')?.getBoundingClientRect().height > 0 ? document.getElementById('settings-instructions-help').textContent : ''`);
@@ -5450,9 +5473,9 @@ module.exports = async (ctx) => {
     await click('#settings-close'); await sleep(300);
     await openSettings();
     await tab('libraries');
-    check('素材ライブラリ: the libraries in their order, the first marked', (await js(`[...document.querySelectorAll('#settings-pane [data-library]')].map((l) => l.dataset.library).join()`)) === 'main,lib-team' && (await text('#settings-pane [data-library="main"] code')).includes('1 つ目'));
+    check('素材: the libraries in their order, the first marked', (await js(`[...document.querySelectorAll('#settings-pane [data-library]')].map((l) => l.dataset.library).join()`)) === 'main,lib-team' && (await text('#settings-pane [data-library="main"] .st-call')).includes('1 つ目'));
     await click('#settings-pane [data-library="lib-team"] [data-act="up"]'); await sleep(600);
-    check('素材ライブラリ: ↑ moves a library up; the first is the one ids name without a library', settingsNow().libraries.map((l) => l.id).join() === 'lib-team,main' && JSON.parse(fs.readFileSync(path.join(profile, 'library.json'), 'utf8')).root === libB && settingsNow().themes.length === 2);
+    check('素材: ↑ moves a library up; the first is the one ids name without a library', settingsNow().libraries.map((l) => l.id).join() === 'lib-team,main' && JSON.parse(fs.readFileSync(path.join(profile, 'library.json'), 'utf8')).root === libB && settingsNow().themes.length === 2);
     await shot('5-settings-libraries.png');
     // Handing on: written out to a file, and into a folder.
     await tab('handon');
@@ -5524,8 +5547,9 @@ module.exports = async (ctx) => {
     const P = await by('p'), Q = await by('q');
     check('a drawing in a folder with konai-draw.settings.json takes that folder\'s themes and defaults', inFolder.ok && inFolder.theme === 'repo-theme' && P.backgroundColor === '#ffedd5' && Q.y < P.y, JSON.stringify([inFolder.ok ? inFolder.theme : inFolder.error, P?.y, Q?.y]));
     await openSettings();
+    await tab('themes');
     check('設定 says that the folder\'s settings are in force, and shows its theme as the folder\'s', (await text('#settings-project')).includes(path.join(repo, 'konai-draw.settings.json')) && (await text('#settings-pane .st-theme[data-theme="repo-theme"] .st-badge')) === 'フォルダの設定'
-      && (await themeIds()).find((t) => t.startsWith('repo-theme')) === 'repo-theme:use/apply/copy/default');
+      && (await themeIds()).find((t) => t.startsWith('repo-theme')) === 'repo-theme:use/apply/copy');
     await shot('5-settings-folder-settings.png');
     // The folder's asset libraries are listed with the user's — first, marked, and not to be changed from here.
     const libsIn = await libCall('k.libraryLibraries()');
@@ -5564,12 +5588,12 @@ module.exports = async (ctx) => {
     await tab('ai');
     await setValue('#settings-icon-folders', 'aws\nawz\nmain\nmain:nowhere');
     await click('#settings-ai-save'); await sleep(600);
-    check('AI: icon folders that are not there are named, and kept as written', (await said()).includes('見つからない名前があります：awz、main:nowhere') && !(await said()).includes('0 個') && settingsNow().mcp.iconFolders.join() === 'aws,awz,main,main:nowhere', await said());
+    check('AI: icon folders that are not there are named, and kept as written', (await said()).includes('素材に無いフォルダがあります：awz、main:nowhere') && (await text('#settings-icon-missing')) === '「awz、main:nowhere」というフォルダは素材にありません。' && !(await said()).includes('0 個') && settingsNow().mcp.iconFolders.join() === 'aws,awz,main,main:nowhere', await said());
     await setValue('#settings-icon-folders', 'awz');
     await click('#settings-ai-save'); await sleep(600);
     check('AI: with none of them there, it says that the AI has no icon left', (await said()).includes('：awz（') && (await said()).includes('0 個'), await said());
     const reds = () => js(`[...document.querySelectorAll('#settings-message .st-bad')].map((s) => s.textContent).join()`);
-    check('AI: what is not found is in red, not that it is saved', (await reds()).startsWith('アイコンの範囲に') && !(await js(`document.getElementById('settings-message').classList.contains('st-bad')`)), await reds());
+    check('AI: what is not found is in red, not that it is saved', (await reds()).startsWith('素材に無い') && !(await js(`document.getElementById('settings-message').classList.contains('st-bad')`)), await reds());
     await shot('7-icon-folders.png');
     await setValue('#settings-icon-folders', ['x'.repeat(300), 'n2', 'n3', 'n4', 'n5'].join('\n'));
     await click('#settings-ai-save'); await sleep(600);
@@ -5586,7 +5610,7 @@ module.exports = async (ctx) => {
       try {
         await setValue('#settings-icon-folders', 'awz');
         await click('#settings-ai-save'); await sleep(600);
-        check('a library that does not answer: 保存 says that it is saved', held === 1 && (await said()).includes('保存しました') && !(await said()).includes('見つからない'), `${held} ${await said()}`);
+        check('a library that does not answer: 保存 says that it is saved', held === 1 && (await said()).includes('保存しました') && !(await said()).includes('素材に無い'), `${held} ${await said()}`);
         await setValue('#settings-icon-folders', 'awz\nawy');
         stub.msgResponse = 0;
         await tab('fonts'); await sleep(500);
@@ -5614,7 +5638,7 @@ module.exports = async (ctx) => {
     check('AI: and as 設定 is opened again on that pane', await there('#settings-icon-folders') && (await said()).includes('：awz（'), await said());
     await setValue('#settings-icon-folders', 'aws');
     await click('#settings-ai-save'); await sleep(600);
-    check('AI: with all of them there nothing is said of them', !(await said()).includes('見つからない') && (await said()).includes('保存しました'), await said());
+    check('AI: with all of them there nothing is said of them', !(await said()).includes('素材に無い') && !(await js(`document.getElementById('settings-icon-missing').getBoundingClientRect().height`)) && (await said()).includes('保存しました'), await said());
     // What is written and not saved is asked about before it goes: another pane, ×, Esc, the app's window closing.
     const hidden = () => js(`document.getElementById('settings').hidden`);
     const asks = async (answer, run) => { stub.msgResponse = answer; stub.asked = 0; stub.lastBox = null; await run(); await sleep(500); stub.msgResponse = 1; return stub.asked; };
@@ -5624,7 +5648,7 @@ module.exports = async (ctx) => {
     await tab('ai');
     await setValue('#settings-instructions', '書きかけ');
     const asked1 = await asks(STAY, () => tab('fonts'));
-    check('AI: another pane asks first; キャンセル leaves what is written', asked1 === 1 && stub.lastBox.buttons.join() === '保存する,保存しない,キャンセル' && stub.lastBox.message.includes('AI（MCP）') && await written() === '書きかけ', JSON.stringify([asked1, stub.lastBox?.message, await written()]));
+    check('AI: another pane asks first; キャンセル leaves what is written', asked1 === 1 && stub.lastBox.buttons.join() === '保存する,保存しない,キャンセル' && stub.lastBox.message.includes('「AI の描き方」') && await written() === '書きかけ', JSON.stringify([asked1, stub.lastBox?.message, await written()]));
     const asked2 = await asks(STAY, () => click('#settings-close')), asked3 = await asks(STAY, () => key('Escape'));
     check('AI: × and Esc ask too', asked2 === 1 && asked3 === 1 && !(await hidden()) && await written() === '書きかけ', JSON.stringify([asked2, asked3]));
     const asked4 = await asks(STAY, () => win.close());
@@ -5655,19 +5679,39 @@ module.exports = async (ctx) => {
     await menuCmd('open');
     stub.nextOpen = null;
     await openSettings();
-    await act('pop', 'default');
-    check('フォルダの設定: the default theme chosen is said not to be the one in force here', (await said()).includes('「ポップ」にしました') && (await said()).includes('この図ではフォルダの設定が効いています：テーマ「仕様書向け」') && settingsNow().defaults.theme === 'pop', await said());
     await tab('defaults');
-    check('フォルダの設定: 既定 says which are in force', (await text('#settings-pane .st-over')).includes('テーマ「仕様書向け」'));
-    await setValue('#settings-default-direction', 'LR', 'change'); await sleep(500);
-    check('フォルダの設定: of an item the folder does not say, nothing is said', !(await said()).includes('フォルダの設定'), await said());
+    await setValue('#settings-default-theme', 'pop', 'change'); await sleep(600);
+    check('フォルダの設定: the default theme chosen is said not to be the one in force here', (await said()).includes('「ポップ」にしました') && (await said()).includes('この図ではフォルダの設定が効いています：テーマ「仕様書向け」') && settingsNow().defaults.theme === 'pop', await said());
+    check('フォルダの設定: 基本 says which are in force', (await text('#settings-pane .st-over')).includes('テーマ「仕様書向け」') && (await text('#settings-pane .st-over')).includes('テンプレート「'), await text('#settings-pane .st-over'));
+    await tab('handon'); await tab('ai');
+    await setValue('#settings-default-direction', 'RL', 'change');
+    fs.writeFileSync(path.join(repo, 'konai-draw.settings.json'), JSON.stringify({ defaults: { theme: 'spec', template: 'er-overview' } }));
+    await click('#settings-ai-save'); await sleep(500);
+    check('フォルダの設定: of an item the folder does not say, nothing is said', !(await said()).includes('フォルダの設定') && settingsNow().defaults.direction === 'RL', await said());
+    fs.writeFileSync(path.join(repo, 'konai-draw.settings.json'), JSON.stringify({ defaults: { theme: 'spec', template: 'er-overview' }, fonts: { order: ['yomogi'] }, mcp: { renderMaxSide: 900, iconFolders: ['icons'], instructions: 'x' } }));
+    await click('#settings-close'); await sleep(300);
+    await openSettings();
     await tab('ai');
     const overs = await js(`[...document.querySelectorAll('#settings-pane [data-over]')].map((p) => p.dataset.over + '=' + p.textContent)`);
-    check('フォルダの設定: AI（MCP） says it at each item the folder goes over', overs.length === 3 && overs[0].includes('900 px') && overs[1].includes('icons') && overs[2].startsWith('instructions='), JSON.stringify(overs));
-    await setValue('#settings-render-side', '1200');
+    check('フォルダの設定: AI の描き方 says it at each item the folder goes over', overs.length === 3 && overs[0].includes('大きさ「900」') && overs[1].includes('icons') && overs[2].startsWith('instructions='), JSON.stringify(overs));
+    await setValue('#settings-render-side', '2400', 'change');
     await click('#settings-ai-save'); await sleep(600);
-    check('フォルダの設定: saving the AI\'s items says it too', (await said()).includes('効いています：画像の長辺 900 px、アイコンの範囲 icons') && settingsNow().mcp.renderMaxSide === 1200, await said());
+    check('フォルダの設定: saving the AI\'s items says it too', (await said()).includes('効いています：確かめる絵の大きさ「900」、使わせる素材のフォルダ「icons」') && settingsNow().mcp.renderMaxSide === 2400, await said());
     await shot('7-folder-ai.png');
+    // The smallest window there is (640 × 480), and the usual one: nothing of a pane is cut off at the right, the last of it can be scrolled to.
+    for (const [w, h] of [[640, 440], [1280, 772]]) {
+      win.setContentSize(w, h); await sleep(500);
+      const cut = [];
+      for (const id of ['defaults', 'themes', 'edit', 'templates', 'libraries', 'fonts', 'ai', 'handon']) {
+        if (id === 'edit') { await tab('themes'); await act('my-theme', 'edit'); } else await tab(id);
+        const r = await js(`(() => { const p = document.getElementById('settings-pane'), b = p.getBoundingClientRect(), s = document.getElementById('settings').getBoundingClientRect(); p.scrollTop = p.scrollHeight; const last = p.lastElementChild.getBoundingClientRect(); const over = [...p.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > b.right + 1).map((e) => e.dataset.field || e.id || e.className || e.tagName); const ok = p.scrollWidth <= p.clientWidth && !over.length && s.left >= 0 && s.right <= innerWidth && s.bottom <= innerHeight && last.bottom <= b.bottom + 1 && b.height > 120; p.scrollTop = 0; return { ok, over: over.slice(0, 4), wide: [p.scrollWidth, p.clientWidth], high: Math.round(b.height) }; })()`);
+        if (!r.ok) cut.push(`${id} ${JSON.stringify(r)}`);
+        await shot(`8-${w}-${id}.png`);
+      }
+      check(`設定 in a window ${w} wide: no pane is cut off`, cut.length === 0, cut.join(' / '));
+    }
+    win.setContentSize(1280, 772); await sleep(500);
+    await tab('ai');
     // Given up as the window closes, with the drawing's own question cancelled after it: the window stays, and so does what is written.
     await js(`(() => { window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 50, height: 50 } }]); })()`);
     await setValue('#settings-instructions', '閉じる途中');
@@ -5677,7 +5721,7 @@ module.exports = async (ctx) => {
     win.close(); await sleep(900);
     win.close(); await sleep(900);
     dialog.showMessageBox = usualBox;
-    check('the window closing asks about 設定, then about the drawing; the one cancelled, the other is asked about again the next time', boxes.length === 4 && boxes[0].includes('AI（MCP）') && boxes[1].includes('in-repo') && boxes[2] === boxes[0] && await written() === '閉じる途中', JSON.stringify(boxes));
+    check('the window closing asks about 設定, then about the drawing; the one cancelled, the other is asked about again the next time', boxes.length === 4 && boxes[0].includes('「AI の描き方」') && boxes[1].includes('in-repo') && boxes[2] === boxes[0] && await written() === '閉じる途中', JSON.stringify(boxes));
     await click('#settings-close'); await sleep(300);
     await menuCmd('new');
     // Left as it was found: no themes, no defaults, no libraries of these steps.
@@ -6216,15 +6260,16 @@ module.exports = async (ctx) => {
     check('設定 → テンプレート lists them with their pictures; only the user\'s can be taken away', await rows() === '受付から通知まで-,three-tier,approval-flow,request-reply,before-after,idea-map,fishbone,json-structure,er-overview,manual,wireframe'
       && await js(`[...document.querySelectorAll('#settings-pane .tpl-thumb')].every((i) => i.src.startsWith('data:image/png'))`), await rows());
     await shot('3-template-settings.png');
-    await click('#settings-pane [data-template-default="受付から通知まで"]'); await sleep(500);
-    check('既定にする keeps the template as the start of a new drawing', JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === '受付から通知まで'
-      && await js(`document.querySelector('#settings-pane [data-template-default="受付から通知まで"]').textContent`) === '既定をやめる');
+    const startWith = async (id) => { await click('#settings-tabs [data-tab="defaults"]'); await sleep(300); await js(`(() => { const e = document.getElementById('settings-default-template'); e.value = ${JSON.stringify(id)}; e.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(500); await click('#settings-tabs [data-tab="templates"]'); await sleep(600); };
+    await startWith('受付から通知まで');
+    check('基本 keeps the user\'s template as the start of a new drawing, and the list marks it', JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === '受付から通知まで'
+      && (await js(`document.querySelector('#settings-pane [data-template-row="受付から通知まで"] .tpl-source').textContent`)).includes('新しい図のテンプレート'));
     await click('#settings-close'); await sleep(300);
     await menuCmd('new');
     check('a new drawing starts as a copy of the default template, with nothing to save or undo', (await els()).length === 6 && (await by('in')).labels.center === '受付' && (await S('s.dirty')) === false);
     await more('settings');
     await click('#settings-tabs [data-tab="templates"]'); await sleep(600);
-    await click('#settings-pane [data-template-default="受付から通知まで"]'); await sleep(400);
+    await startWith('');
     await click('#settings-pane [data-template-delete="受付から通知まで"]'); await sleep(600);
     check('消す takes the user\'s template away', !fs.existsSync(savedFile) && await rows() === 'three-tier,approval-flow,request-reply,before-after,idea-map,fishbone,json-structure,er-overview,manual,wireframe'
       && JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === undefined, await rows());
