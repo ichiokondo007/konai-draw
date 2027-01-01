@@ -282,7 +282,8 @@ export interface KonaiApi {
   workThrowAway(id: string): Promise<boolean>;
   /** Whatever the preferences file holds (an empty object when it is missing or damaged); check before use. */
   loadPrefs(): Promise<Record<string, unknown>>;
-  savePrefs(prefs: SavedPrefs): Promise<void>;
+  /** `was`: the preferences as this window read or last saved them (null: not known) — only what differs is written over what the file holds. */
+  savePrefs(prefs: SavedPrefs, was: SavedPrefs | null): Promise<void>;
   /** Raise the page's own copy, cut or paste event, as the keyboard would. */
   editCommand(name: EditCommand): void;
   /** `action` is the name of a menu item (new, open, save, ...); `file`: the one chosen in 最近使ったファイル ('recent'). */
@@ -370,8 +371,11 @@ export interface KonaiApi {
   /** Add and take away tags, set or take the star, on several pictures at once; each keeps its description and other tags. */
   /** The settings: the user's, and those of the folder `drawing` (a path the user opened or saved) lies in. */
   settingsLoad(drawing?: string | null): Promise<SettingsLoaded>;
-  /** Write the user's settings (themes, defaults, fonts, the AI's items; the libraries are changed through the library calls). */
-  settingsSave(settings: Settings): Promise<{ ok: true } | SettingsFailure>;
+  /**
+   * Write the user's settings (themes, defaults, fonts, the AI's items; the libraries are changed through the library
+   * calls). `was`: the settings as they were read: only what differs is written, over what the file holds by then.
+   */
+  settingsSave(settings: Settings, was: Settings): Promise<{ ok: true } | SettingsFailure>;
   /** Write settings out to a file the user names in a dialog (null: cancelled). `content` is what core/settingsExchange.ts's exportContent gives. */
   settingsExport(content: Record<string, unknown>): Promise<{ ok: true; path: string } | SettingsFailure | null>;
   /** Write settings into a folder the user picks, as that folder's own (konai-draw.settings.json). */

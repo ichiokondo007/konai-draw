@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RENDER_SIDE, emptySettings, layeredSettings, overruled, parseSettingsText, readSettings, settingsText } from '../src/core/settings.ts';
+import { RENDER_SIDE, emptySettings, layeredSettings, mergedSettings, overruled, parseSettingsText, readSettings, settingsText } from '../src/core/settings.ts';
 import { BUILTIN_THEMES, allThemes, readTheme, restyled, roleOf, roleStyle, themeNamed } from '../src/core/theme.ts';
+import { changedPrefs, laidPrefs, olderPrefs } from '../src/core/prefs.ts';
+import { changeSettingsFile, readSettingsFile } from '../src/main/settingsFile.ts';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { applyOps } from '../src/core/ops.ts';
 import { DEFAULT_STYLE } from '../src/core/elements.ts';
 
@@ -102,4 +107,44 @@ test('which of the user\'s items the folder\'s settings go over: those the folde
   assert.deepEqual(overruled(user, layeredSettings(user, project), items), ['theme', 'iconFolders']);
   assert.deepEqual(overruled(user, layeredSettings(user, project), ['direction']), []);
   assert.deepEqual(overruled(user, layeredSettings(user, null), items), []);
+});
+
+test('two windows change the settings: only what each changed is written over what the file holds by then', () => {
+  const was = readSettings({ defaults: { theme: 'mono' }, themes: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], libraries: [{ id: 'old', path: '/old' }], fonts: { order: [], hidden: ['yomogi'] }, mcp: { instructions: 'w' } });
+  // The other window meanwhile: a template, a direction, a theme changed, one made, a font hidden and one shown, the picture's size, a library.
+  const now = readSettings({ defaults: { theme: 'mono', template: 'three-tier', direction: 'LR' }, themes: [{ id: 'a', name: 'A2' }, { id: 'b', name: 'B' }, { id: 'pop-2', name: 'theirs' }], libraries: [{ id: 'new', path: '/new' }], fonts: { order: ['klee-one'], hidden: ['klee-one'] }, mcp: { renderMaxSide: 1000, instructions: 'w' } });
+  assert.deepEqual(mergedSettings(was, was, now), now, 'nothing changed here: the file as it is');
+  const mine = { ...was, defaults: { ...was.defaults, theme: 'pop-2' }, themes: [...was.themes.filter((t) => t.id !== 'b'), ...readSettings({ themes: [{ id: 'pop-2', name: 'mine' }] }).themes], fonts: { order: [], hidden: ['yomogi', 'yusei-magic'] }, mcp: { ...was.mcp, iconFolders: ['aws'] } };
+  const s = mergedSettings(was, mine, now);
+  assert.deepEqual(s.themes.map((t) => `${t.id}=${t.name}`), ['a=A2', 'pop-2=theirs', 'pop-3=mine'], 'both new themes are kept, mine under a free id; the one taken away is gone');
+  assert.deepEqual(s.defaults, { theme: 'pop-3', template: 'three-tier', direction: 'LR' });
+  assert.deepEqual(s.fonts, { order: ['klee-one'], hidden: ['klee-one', 'yusei-magic'] });
+  assert.deepEqual(s.mcp, { renderMaxSide: 1000, iconFolders: ['aws'], instructions: 'w' });
+  assert.deepEqual(s.libraries, now.libraries);
+  // A theme the other window made the new drawings', taken away here: they have none.
+  assert.equal(mergedSettings(was, { ...was, themes: was.themes.slice(1) }, { ...was, defaults: { ...was.defaults, theme: 'a' } }).defaults.theme, null);
+});
+
+test('the settings file is changed by one after another, and left alone when it cannot be read', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'konai-settings-')), file = join(dir, 'settings.json');
+  try {
+    await Promise.all([1, 2, 3, 4, 5].map((n) => changeSettingsFile(file, (now) => ({ ...now, mcp: { ...now.mcp, iconFolders: [...now.mcp.iconFolders, `f${n}`] } }))));
+    assert.deepEqual((await readSettingsFile(file)).settings.mcp.iconFolders, ['f1', 'f2', 'f3', 'f4', 'f5']);
+    writeFileSync(file, '{ broken');
+    await assert.rejects(changeSettingsFile(file, (now) => now), /読めない/);
+    assert.equal(readFileSync(file, 'utf8'), '{ broken');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the preferences of two windows: what this one changed over what the file holds', () => {
+  const was = { toolLocked: false, minimapOpen: false, live: { motion: 'auto', reveal: true, follow: false } };
+  const now = { toolLocked: true, minimapOpen: false, live: { motion: 'off', reveal: true, follow: false }, later: 1 };
+  const changed = changedPrefs(was, { ...was, minimapOpen: true, live: { ...was.live, follow: true } });
+  assert.deepEqual(laidPrefs(now, changed), { toolLocked: true, minimapOpen: true, live: { motion: 'off', reveal: true, follow: true }, later: 1 });
+  assert.deepEqual(changedPrefs(null, was), was, 'not known how they were: all of them');
+  assert.equal(olderPrefs({}), false);
+  assert.equal(olderPrefs({ toolLocked: true }), true);
+  assert.equal(olderPrefs({ konaiFont: true, libraryNarrow: true }), false);
 });

@@ -32,16 +32,29 @@ export async function readSettingsFile(file: string): Promise<SettingsOnDisk> {
   return r.ok ? { raw: r.raw, settings: readSettings(r.raw), error: null } : { raw: null, settings: emptySettings(), error: r.error };
 }
 
-/** Write `settings` over what the file holds now (read again just before, so what others wrote meanwhile in fields unknown here is kept). */
-export async function writeSettingsFile(file: string, settings: Settings): Promise<void> {
-  const now = await readSettingsFile(file);
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-  try {
-    await fs.writeFile(tmp, settingsText(now.raw, settings));
-    await replaceFile(tmp, file);
-  } catch (err) {
-    await fs.rm(tmp, { force: true }).catch(() => undefined);
-    throw err;
-  }
+/** What is being written to each file: one change after another, each on what the one before it left. */
+const writing = new Map<string, Promise<unknown>>();
+
+/**
+ * The settings file changed: read just now, given to `change`, and what that gives written over it (what is
+ * unknown here is kept). One at a time, so two windows do not write over each other. A file that cannot be read is
+ * left alone: thrown, with why.
+ */
+export function changeSettingsFile(file: string, change: (now: Settings) => Settings | Promise<Settings>): Promise<void> {
+  const done = (writing.get(file) ?? Promise.resolve()).then(async () => {
+    const now = await readSettingsFile(file);
+    if (now.error) throw new Error(`settings.json を読めないため、書き込みません: ${now.error}`);
+    const text = settingsText(now.raw, await change(now.settings));
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      await fs.writeFile(tmp, text);
+      await replaceFile(tmp, file);
+    } catch (err) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      throw err;
+    }
+  });
+  writing.set(file, done.catch(() => undefined));
+  return done;
 }

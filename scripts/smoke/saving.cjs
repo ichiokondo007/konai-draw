@@ -887,7 +887,9 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
       await js(`document.getElementById('more-button').click()`);
       await until('the … menu', `!!document.querySelector('#more-menu [data-item="settings"]')`);
       await js(`document.querySelector('#more-menu [data-item="settings"]').click()`);
-      await until('the 設定 window', `!!document.querySelector('#settings-pane .st-theme[data-theme="mono"] [data-act="use"]')`);
+      await until('the 設定 window', `!!document.querySelector('#settings-tabs [data-tab="themes"]')`);
+      await js(`document.querySelector('#settings-tabs [data-tab="themes"]').click()`);
+      await until('its themes', `!!document.querySelector('#settings-pane .st-theme[data-theme="mono"] [data-act="use"]')`);
       await js(`document.querySelector('#settings-pane .st-theme[data-theme="mono"] [data-act="use"]').click()`);
       await sleep(300);
       check('saving: 使う in 設定 gives the drawing another theme: it is unsaved', await D('s.theme') === 'mono' && await D('s.dirty') === true && (await title()).startsWith('● '), JSON.stringify([await D('s.theme'), await D('s.dirty'), await title()]));
