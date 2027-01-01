@@ -1,5 +1,6 @@
 // Electron main process: window, menu and file IPC.
 // Bundled by esbuild into out/main.cjs, so __dirname is out/ at run time.
+import { readOrNone } from './readOrNone.ts';
 import { replaceFile } from './replaceFile.ts';
 import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, nativeImage, powerMonitor, screen, shell } from 'electron';
 import type { BaseWindow, IpcMainEvent, MenuItemConstructorOptions, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions, WebContents } from 'electron';
@@ -38,6 +39,7 @@ import type { LiveChange, LiveWatch } from './liveWatch.ts';
 import type { LiveEntry, LiveLine } from './liveState.ts';
 import { MAX_SELECTED, agentWrote, liveLine as liveLineOf, tidyLiveState } from './liveState.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
+import { changedPrefs, laidPrefs } from '../core/prefs.ts';
 import { BUILD, buildLabel, buildReport } from '../core/buildInfo.ts';
 
 const APP_NAME = 'konai-draw';
@@ -365,6 +367,8 @@ function buildMenu(): Menu {
         item('PNG で書き出し…', 'CmdOrCtrl+Shift+E', 'exportPng'),
         item('SVG で書き出し…', '', 'exportSvg'),
         { type: 'separator' },
+        item('設定…', '', 'settings'),
+        { type: 'separator' },
         { label: '終了', role: 'quit' },
       ],
     },
@@ -376,8 +380,7 @@ function buildMenu(): Menu {
         { label: 'やり直し', click: (_item, at) => sendMenu('redo', at) },
       ],
     },
-    { label: '表示', submenu: [{ label: '開発者ツール', role: 'toggleDevTools' }] },
-    { label: 'ヘルプ', submenu: [{ label: 'konai-draw について', click: (_item, at) => { void showAbout(at); } }] },
+    { label: 'ヘルプ', submenu: [{ label: 'konai-draw について', click: (_item, at) => { void showAbout(at); } }, { type: 'separator' }, { label: '開発者ツール', role: 'toggleDevTools' }] },
   ]);
 }
 
@@ -1272,30 +1275,42 @@ const worksIpc = registerWorksIpc({
   ask: async (options, page) => (await showMessageBox(options, page)).response,
 });
 
-ipcMain.handle('load-prefs', async (): Promise<Record<string, unknown>> => {
+/** What prefs.json holds; {} for none, and for one that is damaged. One that is there and cannot be read is thrown. */
+async function readPrefs(): Promise<Record<string, unknown>> {
+  const text = await readOrNone(userFile('prefs.json'));
   try {
-    const data: unknown = JSON.parse((await readText(userFile('prefs.json'))) ?? '{}');
+    const data: unknown = JSON.parse(text ?? '{}');
     return isRecord(data) && !Array.isArray(data) ? data : {};
   } catch {
     return {};
   }
-});
+}
+ipcMain.handle('load-prefs', () => readPrefs().catch(() => ({})));
+/** What could not be written of the preferences: with the next save. */
+let prefsOwed: Record<string, unknown> = {};
 /** The saves of the preferences, one after another: two written at once could leave a file of both, unreadable. */
 let prefsSaved: Promise<void> = Promise.resolve();
-ipcMain.handle('save-prefs', async (_e, obj: unknown): Promise<void> => {
-  const text = JSON.stringify(obj ?? {});
+ipcMain.handle('save-prefs', async (_e, obj: unknown, was: unknown): Promise<boolean> => {
+  if (!isRecord(obj)) return false;
+  let written = false;
+  const changed = changedPrefs(isRecord(was) ? was : null, obj);
   prefsSaved = prefsSaved.then(async () => {
     try {
       await fs.mkdir(app.getPath('userData'), { recursive: true });
       // Written beside and put in place: a reader never sees half a file.
+      // Only what this window changed, over what the file holds: another window may have saved others. (What the file says nothing of: as this window has it.)
+      prefsOwed = laidPrefs(prefsOwed, changed);
       const file = userFile('prefs.json');
-      await fs.writeFile(`${file}.tmp`, text);
+      await fs.writeFile(`${file}.tmp`, JSON.stringify(laidPrefs({ ...obj, ...await readPrefs() }, prefsOwed)));
       await replaceFile(`${file}.tmp`, file);
+      prefsOwed = {};
+      written = true;
     } catch {
-      // Preferences are best effort.
+      // Not written (nor over a file that could not be read): with the next save.
     }
   });
   await prefsSaved;
+  return written;
 });
 // 保存済みの中身に戻す: the drawing of `file` — one the user opened or saved — is to be its file's content again,
 // what was not saved given up. Asked first, here: the page gets the file's content only after the person said so.

@@ -4,11 +4,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { readOrNone } from './readOrNone.ts';
 import { replaceFile } from './replaceFile.ts';
 import { readRecent, recentText, withRecent } from '../core/recent.ts';
 import type { RecentFile } from '../core/recent.ts';
 
 const MAX_BYTES = 1024 * 1024;
+/** Far more than the list holds. */
+const MAX_OWED = 50;
 
 export interface Recent {
   /** The list as it is known now. */
@@ -26,16 +29,15 @@ export interface Recent {
 export function createRecent(file: string, changed: () => void): Recent {
   let list: readonly RecentFile[] = [];
   const known = new Set<string>();
-  /** The last write failed: the list here is newer than the file's. */
-  let unwritten = false;
+  /** The changes the file has not: it could not be read or written then. Made again to what it holds the next time. */
+  let owed: ((list: readonly RecentFile[]) => readonly RecentFile[])[] = [];
   let last: Promise<void> = Promise.resolve();
 
+  /** The file's list; null: there is none, or it is damaged. Thrown: it is there and cannot be read (it is not written over then). */
   async function onDisk(): Promise<RecentFile[] | null> {
-    try {
-      return (await fs.stat(file)).size > MAX_BYTES ? null : readRecent(await fs.readFile(file, 'utf8'));
-    } catch {
-      return null;
-    }
+    if (((await fs.stat(file).catch(() => null))?.size ?? 0) > MAX_BYTES) return null;
+    const text = await readOrNone(file);
+    return text === null ? null : readRecent(text);
   }
   function take(next: readonly RecentFile[]): void {
     const was = recentText(list);
@@ -49,19 +51,26 @@ export function createRecent(file: string, changed: () => void): Recent {
       await fs.mkdir(path.dirname(file), { recursive: true });
       await fs.writeFile(tmp, recentText(next));
       await replaceFile(tmp, file);
-      unwritten = false;
+      owed = [];
     } catch {
-      unwritten = true;
       await fs.rm(tmp, { force: true }).catch(() => undefined);
     }
   }
   /** One change after another, each made to what the file holds then (another konai-draw may have written it). */
   function change(how: (list: readonly RecentFile[]) => readonly RecentFile[]): Promise<void> {
     last = last.then(async () => {
-      const disk = unwritten ? null : await onDisk();
-      const next = how(disk ?? list);
+      owed = [...owed, how].slice(-MAX_OWED);
+      let disk: RecentFile[] | null;
+      try {
+        disk = await onDisk();
+      } catch {
+        take(how(list));
+        return;
+      }
+      const next = disk ? owed.reduce((all, change) => change(all), disk as readonly RecentFile[]) : how(list);
       take(next);
       if (!disk || recentText(disk) !== recentText(next)) await write(next);
+      else owed = [];
     }).catch(() => undefined);
     return last;
   }

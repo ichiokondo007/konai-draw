@@ -29,7 +29,8 @@
 //     one killed before the file was written finds the changes, whole;
 //   - a draft that is left, or whose window closes, has a small picture beside it, which its card shows — and
 //     nothing waits for one that cannot be written; a draft is given a name on its card, and the window that has
-//     it open says so; a text being written in the Mermaid editor is kept, and is there again; the name at the top left opens the list; a closing window waits for the preferences.
+//     it open says so; a text being written in the Mermaid editor is kept, and is there again; the name at the top left opens the list; a closing window waits for the preferences;
+//   - two windows change the settings: neither takes back what the other wrote.
 // Each start is one step of scripts/works/main.cjs. `npm run works-check`.
 import { spawnSync } from 'node:child_process';
 import { execFileSync } from 'node:child_process';
@@ -476,6 +477,11 @@ if (wanted('finish')) {
 }
 // (Only where two paths that differ in the case of their letters name one file.)
 // ---- two windows: each has its drawing and its work; a work is open in one window ----
+if (wanted('settings')) {
+  const profile = join(dir, 'settings');
+  mkdirSync(profile);
+  start('settings', profile);
+}
 if (wanted('windows')) {
   const profile = join(dir, 'windows');
   mkdirSync(profile);

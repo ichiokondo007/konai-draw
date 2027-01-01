@@ -18,8 +18,8 @@ import {
 } from '../core/library.ts';
 import type { ItemChange, LibraryImage, LibraryItemMeta, LibraryMime } from '../core/library.ts';
 import { MAX_LIBRARIES, SETTINGS_FILE, effectiveLibraries } from '../core/settings.ts';
-import type { LibraryEntry } from '../core/settings.ts';
-import { readSettingsFile, writeSettingsFile } from './settingsFile.ts';
+import type { LibraryEntry, Settings } from '../core/settings.ts';
+import { changeSettingsFile, readSettingsFile } from './settingsFile.ts';
 import { fitsDecodeLimit, imagePixelSize } from '../core/imageHeader.ts';
 import { MAX_IMAGE_BYTES, ROOT_FILE, folderLibraries, isInside, missingIconFolders, readFolder, readMeta, savedLibraryRoot, walkLibrary, withFolderLibraries } from './libraryWalk.ts';
 import type { ListedLibrary } from './libraryWalk.ts';
@@ -58,8 +58,11 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
 
   /** The user's libraries, in their order: those of the settings, or the one folder of before as the first. These are the ones the app changes. */
   async function userLibraries(): Promise<LibraryEntry[]> {
-    const listed = (await readSettingsFile(settingsFile)).settings.libraries.filter((l) => path.isAbsolute(l.path));
-    return effectiveLibraries(listed, await savedLibraryRoot(rootFile));
+    return librariesIn((await readSettingsFile(settingsFile)).settings);
+  }
+  async function librariesIn(settings: Settings, toChange = false): Promise<LibraryEntry[]> {
+    const listed = settings.libraries.filter((l) => path.isAbsolute(l.path));
+    return effectiveLibraries(listed, listed.length ? null : await savedLibraryRoot(rootFile, toChange));
   }
 
   /** The settings file of the open drawing's folder, when it has one (see settings.ts). */
@@ -75,15 +78,16 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
     return withFolderLibraries(read.error ? [] : await folderLibraries(folderSettings, read.settings.libraries), user);
   }
 
-  /** Keep the list: in the settings, and the first one's folder where it always was. */
-  async function saveLibraries(list: readonly LibraryEntry[]): Promise<void> {
-    const now = await readSettingsFile(settingsFile);
-    // A settings file that cannot be read is left alone rather than written over.
-    if (now.error) throw new Error(now.error);
-    await writeSettingsFile(settingsFile, { ...now.settings, libraries: [...list] });
-    const tmp = `${rootFile}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(list.length ? { root: list[0].path } : {}));
-    await replaceFile(tmp, rootFile);
+  /**
+   * The list changed: `change` is given the libraries there are now (another window may have changed them since the
+   * page read them). Kept in the settings, and the first one's folder where it always was.
+   */
+  async function changeLibraries(change: (list: LibraryEntry[]) => LibraryEntry[]): Promise<void> {
+    await changeSettingsFile(settingsFile, async (now) => ({ ...now, libraries: change(await librariesIn(now, true)) }), async ({ libraries }) => {
+      const tmp = `${rootFile}.tmp`;
+      await fs.writeFile(tmp, JSON.stringify(libraries.length ? { root: libraries[0].path } : {}));
+      await replaceFile(tmp, rootFile);
+    });
     tagCache.clear();
   }
 
@@ -198,7 +202,7 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
   const info = (list: readonly ListedLibrary[]): LibraryInfo[] => list.map((l) => ({ id: l.id, name: l.name, path: l.path, ...(l.folder ? { folder: true as const } : {}) }));
 
   // The folder of a library (the first when none is named) is chosen anew; with no library yet, it is the first.
-  ipcMain.handle('library-choose-root', async (e, lib: unknown): Promise<string | null> => {
+  ipcMain.handle('library-choose-root', async (e, lib: unknown): Promise<string | LibraryFailure | null> => {
     const picked = await pickFolder('素材フォルダを選ぶ', e.sender);
     if (!picked) return null;
     try {
@@ -207,14 +211,14 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
       const entry = lib === undefined || lib === null || lib === '' ? list[0] : list.find((l) => l.id === lib);
       if (!entry) {
         if (list.length) return null;
-        await saveLibraries([{ id: 'main', name: path.basename(picked) || 'main', path: picked }]);
+        await changeLibraries((now) => (now.length ? now : [{ id: 'main', name: path.basename(picked) || 'main', path: picked }]));
       } else {
         // A library still called by its folder's name is called by the new folder's.
         const named = (l: LibraryEntry) => (l.name === path.basename(l.path) ? path.basename(picked) || l.name : l.name);
-        await saveLibraries(list.map((l) => (l.id === entry.id ? { ...l, name: named(l), path: picked } : l)));
+        await changeLibraries((now) => now.map((l) => (l.id === entry.id ? { ...l, name: named(l), path: picked } : l)));
       }
     } catch {
-      return null;
+      return fail('failed');
     }
     return picked;
   });
@@ -224,7 +228,7 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
   ipcMain.handle('library-libraries', async (): Promise<LibraryInfo[]> => info(await libraries()));
 
   // Another library: a folder from the dialog, under its folder's name. A folder already listed is that library.
-  ipcMain.handle('library-add', async (e): Promise<LibraryInfo | null> => {
+  ipcMain.handle('library-add', async (e): Promise<LibraryInfo | LibraryFailure | null> => {
     const picked = await pickFolder('素材ライブラリに足すフォルダを選ぶ', e.sender);
     if (!picked) return null;
     try {
@@ -235,10 +239,10 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
       const name = path.basename(picked) || 'library';
       // (An id no library has, the folder's settings' ones too.)
       const entry = { id: list.length ? libraryIdFrom(name, (await libraries()).map((l) => l.id)) : 'main', name, path: picked };
-      await saveLibraries([...list, entry]);
+      await changeLibraries((now) => [...now, entry]);
       return info([entry])[0];
     } catch {
-      return null;
+      return fail('failed');
     }
   });
 
@@ -247,7 +251,7 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
     const list = await userLibraries();
     if (!list.some((l) => l.id === id)) return fail('not-found');
     try {
-      await saveLibraries(list.map((l) => (l.id === id ? { ...l, name: name.trim() } : l)));
+      await changeLibraries((now) => now.map((l) => (l.id === id ? { ...l, name: name.trim() } : l)));
     } catch {
       return fail('failed');
     }
@@ -260,7 +264,7 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
     const list = await userLibraries();
     if (!list.some((l) => l.id === id)) return fail('not-found');
     try {
-      await saveLibraries(list.filter((l) => l.id !== id));
+      await changeLibraries((now) => now.filter((l) => l.id !== id));
     } catch {
       return fail('failed');
     }
@@ -269,11 +273,11 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
 
   // The libraries in a new order (the first is the one ids without a library name).
   ipcMain.handle('library-order', async (_e, ids: unknown): Promise<LibraryInfo[] | LibraryFailure> => {
-    const list = await userLibraries();
-    if (!Array.isArray(ids) || ids.length !== list.length || !list.every((l) => ids.includes(l.id))) return fail('invalid');
+    if (!Array.isArray(ids)) return fail('invalid');
     const order: readonly unknown[] = ids;
     try {
-      await saveLibraries(order.map((id) => list.find((l) => l.id === id)).filter((l) => l !== undefined));
+      // (One another window added meanwhile stays, after those the page knew; one it took away stays away.)
+      await changeLibraries((now) => [...order.map((id) => now.find((l) => l.id === id)).filter((l, i, all) => l !== undefined && all.indexOf(l) === i), ...now.filter((l) => !order.includes(l.id))].filter((l) => l !== undefined));
     } catch {
       return fail('failed');
     }

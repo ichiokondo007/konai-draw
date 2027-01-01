@@ -1686,6 +1686,8 @@ app.whenReady().then(async () => {
       // Killed: what was checked is said first.
       gone: async () => { console.log(`END ${failures.length} failed`); await die(); },
     });
+  } else if (step === 'settings') {
+    await require('./settings.cjs')({ win, js, until, waitFor, check, profile, sleep, problems });
   } else if (step === 'windows') {
     // ---- two windows: each has its drawing and its work; a work is open in one window ----
     check('a first start: nothing to choose from', first === null && s0.texts === '', said(first));
