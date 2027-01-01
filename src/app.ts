@@ -350,7 +350,7 @@ interface KonaiDebug {
   workName: () => string;
   flushWork: () => Promise<void>;
   /** The preferences saved now: done when the file is written (and every save asked for before it). */
-  savePrefs: () => Promise<void> | undefined;
+  savePrefs: () => Promise<boolean> | undefined;
   /** The work the open drawing is kept as (main/works.ts); null: none yet. */
   workId: () => string | null;
   /** Whether a question of the app's is on the screen (unsaved changes, going back to what is saved). */

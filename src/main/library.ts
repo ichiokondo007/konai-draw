@@ -60,7 +60,10 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
   async function userLibraries(): Promise<LibraryEntry[]> {
     return librariesIn((await readSettingsFile(settingsFile)).settings);
   }
-  const librariesIn = async (settings: Settings): Promise<LibraryEntry[]> => effectiveLibraries(settings.libraries.filter((l) => path.isAbsolute(l.path)), await savedLibraryRoot(rootFile));
+  async function librariesIn(settings: Settings, toChange = false): Promise<LibraryEntry[]> {
+    const listed = settings.libraries.filter((l) => path.isAbsolute(l.path));
+    return effectiveLibraries(listed, listed.length ? null : await savedLibraryRoot(rootFile, toChange));
+  }
 
   /** The settings file of the open drawing's folder, when it has one (see settings.ts). */
   let folderSettings: string | null = null;
@@ -80,12 +83,10 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
    * page read them). Kept in the settings, and the first one's folder where it always was.
    */
   async function changeLibraries(change: (list: LibraryEntry[]) => LibraryEntry[]): Promise<void> {
-    await changeSettingsFile(settingsFile, async (now) => {
-      const libraries = change(await librariesIn(now));
+    await changeSettingsFile(settingsFile, async (now) => ({ ...now, libraries: change(await librariesIn(now, true)) }), async ({ libraries }) => {
       const tmp = `${rootFile}.tmp`;
       await fs.writeFile(tmp, JSON.stringify(libraries.length ? { root: libraries[0].path } : {}));
       await replaceFile(tmp, rootFile);
-      return { ...now, libraries };
     });
     tagCache.clear();
   }
@@ -201,7 +202,7 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
   const info = (list: readonly ListedLibrary[]): LibraryInfo[] => list.map((l) => ({ id: l.id, name: l.name, path: l.path, ...(l.folder ? { folder: true as const } : {}) }));
 
   // The folder of a library (the first when none is named) is chosen anew; with no library yet, it is the first.
-  ipcMain.handle('library-choose-root', async (e, lib: unknown): Promise<string | null> => {
+  ipcMain.handle('library-choose-root', async (e, lib: unknown): Promise<string | LibraryFailure | null> => {
     const picked = await pickFolder('素材フォルダを選ぶ', e.sender);
     if (!picked) return null;
     try {
@@ -217,7 +218,7 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
         await changeLibraries((now) => now.map((l) => (l.id === entry.id ? { ...l, name: named(l), path: picked } : l)));
       }
     } catch {
-      return null;
+      return fail('failed');
     }
     return picked;
   });
@@ -227,7 +228,7 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
   ipcMain.handle('library-libraries', async (): Promise<LibraryInfo[]> => info(await libraries()));
 
   // Another library: a folder from the dialog, under its folder's name. A folder already listed is that library.
-  ipcMain.handle('library-add', async (e): Promise<LibraryInfo | null> => {
+  ipcMain.handle('library-add', async (e): Promise<LibraryInfo | LibraryFailure | null> => {
     const picked = await pickFolder('素材ライブラリに足すフォルダを選ぶ', e.sender);
     if (!picked) return null;
     try {
@@ -241,7 +242,7 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
       await changeLibraries((now) => [...now, entry]);
       return info([entry])[0];
     } catch {
-      return null;
+      return fail('failed');
     }
   });
 

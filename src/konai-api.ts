@@ -282,8 +282,8 @@ export interface KonaiApi {
   workThrowAway(id: string): Promise<boolean>;
   /** Whatever the preferences file holds (an empty object when it is missing or damaged); check before use. */
   loadPrefs(): Promise<Record<string, unknown>>;
-  /** `was`: the preferences as this window read or last saved them (null: not known) — only what differs is written over what the file holds. */
-  savePrefs(prefs: SavedPrefs, was: SavedPrefs | null): Promise<void>;
+  /** `was`: the preferences as this window read or last saved them (null: not known) — only what differs is written over what the file holds. False: not written (it goes with the next save). */
+  savePrefs(prefs: SavedPrefs, was: SavedPrefs | null): Promise<boolean>;
   /** Raise the page's own copy, cut or paste event, as the keyboard would. */
   editCommand(name: EditCommand): void;
   /** `action` is the name of a menu item (new, open, save, ...); `file`: the one chosen in 最近使ったファイル ('recent'). */
@@ -338,13 +338,13 @@ export interface KonaiApi {
    * There may be several libraries: `library` is one's id (left out: the first); in a search and the tags, '*' is all.
    * The folder of `library` is chosen anew; with no library yet, the folder chosen is the first one.
    */
-  libraryChooseRoot(library?: string): Promise<string | null>;
+  libraryChooseRoot(library?: string): Promise<string | LibraryFailure | null>;
   /** The first library's folder, or null. */
   libraryRoot(): Promise<string | null>;
   /** The libraries there are, in their order. */
   libraryLibraries(): Promise<LibraryInfo[]>;
   /** Ask for a folder and list it as another library, under the folder's name. Null when cancelled or refused. */
-  libraryAdd(): Promise<LibraryInfo | null>;
+  libraryAdd(): Promise<LibraryInfo | LibraryFailure | null>;
   /** Another name for a library (its id stays). Answers the libraries. */
   libraryRename(id: string, name: string): Promise<LibraryInfo[] | LibraryFailure>;
   /** Take a library off the list; its folder is not touched. Answers the libraries. */

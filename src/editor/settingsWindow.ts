@@ -17,7 +17,7 @@ import type { ImportChoices, ImportPlan, ThemeChoice } from '../core/settingsExc
 import { BUILTIN_THEMES, THEME_ROLES, allThemes, copyTheme, freeThemeId, readTheme, roleStyle, themeFromDrawing, themeNamed } from '../core/theme.ts';
 import type { RoleStyle, Theme, ThemeRole } from '../core/theme.ts';
 import type { FlowDirection } from '../core/types.ts';
-import type { LibraryInfo } from '../konai-api.ts';
+import type { LibraryInfo, SettingsLoaded } from '../konai-api.ts';
 import { readFillDensity } from '../core/look.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
@@ -106,6 +106,8 @@ export function installSettingsWindow(editor: Editor): void {
   let ai: { form: AiForm; was: AiForm } | null = null;
   /** What the last save had to say beside that it is saved. */
   let warned = '';
+  /** Why one of the changes under way could not be written; '' for none. */
+  let notSaved = '';
   /** A form is asked about or being saved: it is not left meanwhile. */
   let leaving = false;
   /** The person gave up what is in the form as the app's window was to close (leaveSettings). */
@@ -129,15 +131,24 @@ export function installSettingsWindow(editor: Editor): void {
   const isBuiltin = (id: string) => BUILTIN_THEMES.some((t) => t.id === id);
   const isOwn = (id: string) => state.settings.themes.some((t) => t.id === id);
 
-  /** Read the settings again: the user's, and the folder's of the open drawing. */
+  /** The settings as they were last read from the file. */
+  let read = emptySettings();
+  /** The writes of the settings that are not done yet, and when they all are. */
+  let pending = 0, writes: Promise<unknown> = Promise.resolve();
+
+  /** Read the settings again: the user's, and the folder's of the open drawing — once what was changed here is written. */
   async function loadSettings() {
     if (!api) {
       state.settingsLayer = state.settings;
       state.ownThemes = state.settings.themes;
       return;
     }
-    const r = await api.settingsLoad(state.filePath);
-    state.settings = r.user;
+    let r: SettingsLoaded;
+    do {
+      await writes;
+      r = await api.settingsLoad(state.filePath);
+    } while (pending);
+    state.settings = read = r.user;
     state.settingsLayer = layeredSettings(r.user, r.project?.settings ?? null);
     state.ownThemes = state.settingsLayer.themes;
     // Another folder's settings: its asset libraries are other ones (the main process lists them: see library.ts).
@@ -190,21 +201,41 @@ export function installSettingsWindow(editor: Editor): void {
   /**
    * Write the user's settings and read them back; false when it could not be written. `next` is made from
    * state.settings: what differs from it is what the person changed, and only that is written — another window may
-   * have changed the rest since it was read here (core/settings.ts `mergedSettings`). `about`: the items the person
+   * have changed the rest since it was read here (core/settings.ts `mergedSettings`). It is state.settings from here
+   * on, before it is written: what is changed next is made from it. Of several under way, the last reads the file
+   * back and draws the window. `about`: the items the person
    * changed — it is said when they do not take effect here. `written`: called once it is written.
    */
   async function save(next: Settings, done = '', about: readonly LayeredItem[] = [], written: () => void = () => undefined): Promise<boolean> {
     if (api) {
-      const res = await api.settingsSave(next, state.settings);
+      const was = state.settings;
+      state.settings = next;
+      pending++;
+      const asked = api.settingsSave(next, was).catch((err: unknown) => ({ ok: false as const, error: String(err) }));
+      writes = asked;
+      const res = await asked;
+      pending--;
       if (!res.ok) {
-        say(`保存できませんでした: ${res.error}`, true);
+        notSaved = `保存できませんでした: ${res.error}`;
+        // (As the file has it, as far as is known: nothing is shown as chosen that is not kept.)
+        if (!pending) { state.settings = read; render(); }
+        say(notSaved, true);
+        if (!pending) notSaved = '';
         return false;
       }
-    } else state.settings = readSettings(next);
-    written();
+      written();
+      if (pending) return true;
+    } else {
+      state.settings = readSettings(next);
+      written();
+    }
     await loadSettings();
+    // (Changed once more meanwhile: that one draws the window.)
+    if (pending) return true;
     warned = inForce(about);
-    say([done, warned].filter(Boolean).join('。'));
+    // (Of several changes, one that could not be written is not covered by the last one's word.)
+    if (notSaved) say(notSaved, true); else say([done, warned].filter(Boolean).join('。'));
+    notSaved = '';
     if (about.includes('iconFolders')) void addMissing();
     render();
     editor.updateUi();
@@ -502,12 +533,15 @@ export function installSettingsWindow(editor: Editor): void {
   function defaultsPane(): Child[] {
     const d = state.settings.defaults, over = inForce(['theme', 'template']);
     const theme = choice('前に使った見た目のまま', themes(), d.theme, 'settings-default-theme');
-    theme.addEventListener('change', () => { void save({ ...state.settings, defaults: { ...state.settings.defaults, theme: theme.value || null } }, `新しい図のテーマを「${theme.selectedOptions[0].text}」にしました`, ['theme']); });
+    theme.addEventListener('change', () => { void save({ ...state.settings, defaults: { ...state.settings.defaults, theme: theme.value || null } }, `新しい図のテーマを「${theme.selectedOptions[0].text}」にしました`, ['theme']).then((ok) => {
+      // (Taken away in another window: not chosen (mergedSettings), and no longer in the list.)
+      if (ok && theme.value && !themes().some((t) => t.id === theme.value)) say(`テーマ「${theme.selectedOptions[0].text}」は、もうありません（別のウィンドウで消されました）。選び直してください`, true);
+    }); });
     const template = choice('なし（白紙）', state.templates, d.template, 'settings-default-template');
     template.addEventListener('change', () => { void save({ ...state.settings, defaults: { ...state.settings.defaults, template: template.value || null } }, `新しい図のテンプレートを「${template.selectedOptions[0].text}」にしました`, ['template']); });
     // 動き: how a change of the file is shown in the open drawing (kept in the preferences, not in the settings file).
     const prefs = state.livePrefs;
-    const keep = (next: Partial<typeof prefs>, said: string) => { state.livePrefs = { ...state.livePrefs, ...next }; void editor.savePrefs(); say(said); };
+    const keep = (next: Partial<typeof prefs>, said: string) => { state.livePrefs = { ...state.livePrefs, ...next }; say(said); const about = saidNo; void editor.savePrefs()?.then((ok) => { if (!ok && about === saidNo) say('変えましたが、保存できませんでした（konai-draw を閉じると、元に戻ります）', true); }); };
     const motion = select([{ value: 'auto', label: '自動（OS の「動きを減らす」に従う）' }, { value: 'on', label: '入' }, { value: 'off', label: '切' }], prefs.motion, { id: 'settings-motion' });
     motion.addEventListener('change', () => keep({ motion: motion.value === 'on' || motion.value === 'off' ? motion.value : 'auto' }, '動きの設定を変えました'));
     const tick = (id: string, label: string, on: boolean, change: (v: boolean) => void) => {
@@ -534,12 +568,20 @@ export function installSettingsWindow(editor: Editor): void {
   function librariesPane(): Child[] {
     // The user's own are put in order here; those of the folder's settings come first as they are written there.
     const own = libraries.filter((l) => !l.folder);
-    const move = async (i: number, by: number) => {
+    const move = async (id: string, by: number) => {
       if (!api) return;
-      const ids = own.map((l) => l.id);
-      [ids[i], ids[i + by]] = [ids[i + by], ids[i]];
-      const res = await api.libraryOrder(ids);
-      if (!Array.isArray(res)) return say('並べ替えられませんでした', true);
+      // (From the order as it is now: one pressed twice moves twice.)
+      const now = libraries.filter((l) => !l.folder), i = now.findIndex((l) => l.id === id);
+      if (!now[i] || !now[i + by]) return;
+      [now[i], now[i + by]] = [now[i + by], now[i]];
+      libraries = [...libraries.filter((l) => l.folder), ...now];
+      const mine = libraries, res = await api.libraryOrder(now.map((l) => l.id));
+      if (libraries !== mine) return;
+      if (!Array.isArray(res)) {
+        libraries = await api.libraryLibraries();
+        render();
+        return say('並べ替えられませんでした', true);
+      }
       libraries = res;
       editor.reloadLibrary();
       say('並びを変えました');
@@ -550,8 +592,8 @@ export function installSettingsWindow(editor: Editor): void {
       if (l.folder) return h('div', { class: 'st-line', 'data-library': l.id, 'data-folder': 'true', role: 'listitem' }, words, h('span', { class: 'st-badge', text: 'フォルダの設定' }));
       const i = own.indexOf(l);
       const up = button('↑', { 'data-act': 'up', 'aria-label': '上へ', disabled: i === 0 }), down = button('↓', { 'data-act': 'down', 'aria-label': '下へ', disabled: i === own.length - 1 });
-      up.addEventListener('click', () => { void move(i, -1); });
-      down.addEventListener('click', () => { void move(i, 1); });
+      up.addEventListener('click', () => { void move(l.id, -1); });
+      down.addEventListener('click', () => { void move(l.id, 1); });
       return h('div', { class: 'st-line', 'data-library': l.id, role: 'listitem' }, words, up, down);
     });
     return [
@@ -566,13 +608,15 @@ export function installSettingsWindow(editor: Editor): void {
 
   function fontsPane(): Child[] {
     const f = state.settings.fonts;
-    const order = [...f.order.filter((id) => FONTS.some((x) => x.id === id)), ...FONTS.map((x) => x.id).filter((id) => !f.order.includes(id))];
-    const write = (next: string[], hidden: string[], done: string) => { void save({ ...state.settings, fonts: { order: next, hidden } }, done, ['fonts']); };
+    // (Each press from the settings as they are then: one pressed twice is done twice.)
+    const ordered = () => { const { order } = state.settings.fonts; return [...order.filter((id) => FONTS.some((x) => x.id === id)), ...FONTS.map((x) => x.id).filter((id) => !order.includes(id))]; };
+    const order = ordered();
+    const write = (change: Partial<Settings['fonts']>, done: string) => { void save({ ...state.settings, fonts: { ...state.settings.fonts, ...change } }, done, ['fonts']); };
     const rows = order.map((id, i) => {
       const info = FONTS.find((x) => x.id === id) ?? FONTS[0];
       const shown = h('input', { type: 'checkbox', 'data-act': 'shown', checked: !f.hidden.includes(id) });
-      shown.addEventListener('change', () => write(f.order, shown.checked ? f.hidden.filter((x) => x !== id) : [...f.hidden, id], shown.checked ? `「${info.label}」を一覧に出します` : `「${info.label}」を一覧から隠しました`));
-      const swap = (by: number) => { const next = [...order]; [next[i], next[i + by]] = [next[i + by], next[i]]; write(next, f.hidden, '並びを変えました'); };
+      shown.addEventListener('change', () => write({ hidden: [...state.settings.fonts.hidden.filter((x) => x !== id), ...(shown.checked ? [] : [id])] }, shown.checked ? `「${info.label}」を一覧に出します` : `「${info.label}」を一覧から隠しました`));
+      const swap = (by: number) => { const next = ordered(), at = next.indexOf(id); if (!next[at + by]) return; [next[at], next[at + by]] = [next[at + by], next[at]]; write({ order: next }, '並びを変えました'); };
       const up = button('↑', { 'data-act': 'up', 'aria-label': '上へ', disabled: i === 0 }), down = button('↓', { 'data-act': 'down', 'aria-label': '下へ', disabled: i === order.length - 1 });
       up.addEventListener('click', () => swap(-1));
       down.addEventListener('click', () => swap(1));
@@ -630,7 +674,7 @@ export function installSettingsWindow(editor: Editor): void {
 
   function saveAi(): Promise<boolean> {
     if (!ai) return Promise.resolve(false);
-    const { form, was } = ai, now = state.settings;
+    const { form, was } = ai, now = state.settings, sent = { ...form };
     // (Only what was written here: the settings may have been read again since the form opened.)
     return save({
       ...now, defaults: { ...now.defaults, ...(form.direction === was.direction ? {} : { direction: form.direction }) },
@@ -639,7 +683,9 @@ export function installSettingsWindow(editor: Editor): void {
         iconFolders: form.folders === was.folders ? now.mcp.iconFolders : form.folders.split('\n').map((l) => l.trim()).filter(Boolean),
         instructions: form.words === was.words ? now.mcp.instructions : form.words,
       },
-    }, `「${AI_LABEL}」を保存しました（つないだ AI が始めに読む説明には、次に始めたときから入ります）`, ['direction', 'renderMaxSide', 'iconFolders'], () => { ai = null; });
+    }, `「${AI_LABEL}」を保存しました（つないだ AI が始めに読む説明には、次に始めたときから入ります）`, ['direction', 'renderMaxSide', 'iconFolders'],
+    // (Written on since 保存 was pressed: that is not saved yet, and stays.)
+    () => { ai = ai && JSON.stringify(ai.form) !== JSON.stringify(sent) ? { form: ai.form, was: sent } : null; });
   }
 
   // ---- handing settings on ----

@@ -1,6 +1,7 @@
 // The settings file on disk (see core/settings.ts), without Electron: read with what is wrong passed over, and
 // written whole by a temporary file and a rename, keeping what this version does not know. Used by the main
 // process (the library's list, the settings window).
+import { readOrNone } from './readOrNone.ts';
 import { replaceFile } from './replaceFile.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -20,14 +21,17 @@ export interface SettingsOnDisk {
 }
 
 export async function readSettingsFile(file: string): Promise<SettingsOnDisk> {
-  let text: string;
+  const none = (error: string | null): SettingsOnDisk => ({ raw: null, settings: emptySettings(), error });
+  let text: string | null;
   try {
-    const st = await fs.stat(file);
-    if (st.size > MAX_SETTINGS_BYTES) return { raw: null, settings: emptySettings(), error: 'the file is too large' };
-    text = await fs.readFile(file, 'utf8');
-  } catch {
-    return { raw: null, settings: emptySettings(), error: null };
+    const st = await fs.stat(file).catch(() => null);
+    if (st && st.size > MAX_SETTINGS_BYTES) return none('the file is too large');
+    text = await readOrNone(file);
+  } catch (err) {
+    // (There, and not to be read: not the same as none — what it holds is not to be written over.)
+    return none(err instanceof Error ? err.message : String(err));
   }
+  if (text === null) return none(null);
   const r = parseSettingsText(text);
   return r.ok ? { raw: r.raw, settings: readSettings(r.raw), error: null } : { raw: null, settings: emptySettings(), error: r.error };
 }
@@ -38,13 +42,13 @@ const writing = new Map<string, Promise<unknown>>();
 /**
  * The settings file changed: read just now, given to `change`, and what that gives written over it (what is
  * unknown here is kept). One at a time, so two windows do not write over each other. A file that cannot be read is
- * left alone: thrown, with why.
+ * left alone: thrown, with why. `then`: done once it is written, before the next change.
  */
-export function changeSettingsFile(file: string, change: (now: Settings) => Settings | Promise<Settings>): Promise<void> {
+export function changeSettingsFile(file: string, change: (now: Settings) => Settings | Promise<Settings>, then?: (written: Settings) => Promise<void>): Promise<void> {
   const done = (writing.get(file) ?? Promise.resolve()).then(async () => {
     const now = await readSettingsFile(file);
     if (now.error) throw new Error(`settings.json を読めないため、書き込みません: ${now.error}`);
-    const text = settingsText(now.raw, await change(now.settings));
+    const next = await change(now.settings), text = settingsText(now.raw, next);
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
     try {
@@ -54,6 +58,7 @@ export function changeSettingsFile(file: string, change: (now: Settings) => Sett
       await fs.rm(tmp, { force: true }).catch(() => undefined);
       throw err;
     }
+    await then?.(next);
   });
   writing.set(file, done.catch(() => undefined));
   return done;

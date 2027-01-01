@@ -4,7 +4,8 @@ import { RENDER_SIDE, emptySettings, layeredSettings, mergedSettings, overruled,
 import { BUILTIN_THEMES, allThemes, readTheme, restyled, roleOf, roleStyle, themeNamed } from '../src/core/theme.ts';
 import { changedPrefs, laidPrefs, olderPrefs } from '../src/core/prefs.ts';
 import { changeSettingsFile, readSettingsFile } from '../src/main/settingsFile.ts';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { savedLibraryRoot } from '../src/main/libraryWalk.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyOps } from '../src/core/ops.ts';
@@ -123,6 +124,8 @@ test('two windows change the settings: only what each changed is written over wh
   assert.deepEqual(s.libraries, now.libraries);
   // A theme the other window made the new drawings', taken away here: they have none.
   assert.equal(mergedSettings(was, { ...was, themes: was.themes.slice(1) }, { ...was, defaults: { ...was.defaults, theme: 'a' } }).defaults.theme, null);
+  // And one taken away by the other window, chosen here: not chosen.
+  assert.equal(mergedSettings(was, { ...was, defaults: { ...was.defaults, theme: 'a' } }, { ...was, themes: was.themes.slice(1) }).defaults.theme, 'mono');
 });
 
 test('the settings file is changed by one after another, and left alone when it cannot be read', async () => {
@@ -133,6 +136,24 @@ test('the settings file is changed by one after another, and left alone when it 
     writeFileSync(file, '{ broken');
     await assert.rejects(changeSettingsFile(file, (now) => now), /読めない/);
     assert.equal(readFileSync(file, 'utf8'), '{ broken');
+    // There, and not to be read at all: as one that is broken, not as none. (A folder in its place cannot be read on any system.)
+    const folder = join(dir, 'folder.json');
+    mkdirSync(folder);
+    assert.ok((await readSettingsFile(folder)).error);
+    await assert.rejects(changeSettingsFile(folder, (now) => now), /読めない/);
+    assert.equal((await readSettingsFile(join(dir, 'none.json'))).error, null);
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+      writeFileSync(file, JSON.stringify({ defaults: { theme: 'pop' } }));
+      chmodSync(file, 0);
+      await assert.rejects(changeSettingsFile(file, (now) => ({ ...now, fonts: { order: [], hidden: ['yomogi'] } })), /読めない/);
+      const root = join(dir, 'library.json');
+      writeFileSync(root, JSON.stringify({ root: '/mine' }));
+      chmodSync(root, 0);
+      await assert.rejects(savedLibraryRoot(root, true), 'the list of libraries is not made anew without it');
+      chmodSync(file, 0o600); chmodSync(root, 0o600);
+      assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { defaults: { theme: 'pop' } });
+      assert.equal(await savedLibraryRoot(root, true), '/mine');
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

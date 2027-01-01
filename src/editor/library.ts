@@ -207,6 +207,7 @@ export function installLibrary(editor: Editor): void {
     if (!api) return;
     const added = await api.libraryAdd();
     if (!added) return;
+    if ('ok' in added) return failed(added);
     current = added.id;
     folder = '';
     tag = null;
@@ -705,6 +706,7 @@ export function installLibrary(editor: Editor): void {
     if (!api) return;
     const picked = await api.libraryChooseRoot(id);
     if (picked === null) return;
+    if (typeof picked !== 'string') return failed(picked);
     if (id) current = id;
     folder = '';
     tag = null;

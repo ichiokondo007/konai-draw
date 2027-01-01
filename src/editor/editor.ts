@@ -486,7 +486,7 @@ export interface Editor {
   setTool(tool: Tool): void;
   /** Turn the tool lock on or off and save it. */
   toggleToolLock(): void;
-  savePrefs(): Promise<void> | undefined;
+  savePrefs(): Promise<boolean> | undefined;
   /** The preferences are in the state as the file has them. */
   prefsRead(): void;
 

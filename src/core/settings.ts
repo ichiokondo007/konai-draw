@@ -174,11 +174,13 @@ export function mergedSettings(was: Settings, next: Settings, now: Settings): Se
   }
   const d = { was: was.defaults, next: next.defaults, now: now.defaults }, m = { was: was.mcp, next: next.mcp, now: now.mcp };
   const mine = !same(d.was.theme, d.next.theme) && d.next.theme !== null;
-  const theme = mine && d.next.theme !== null ? renamed.get(d.next.theme) ?? d.next.theme : pick(d.was.theme, d.next.theme, d.now.theme);
+  /** The theme chosen was taken away elsewhere meanwhile: the choice is not made. */
+  const lost = mine && was.themes.some((t) => t.id === d.next.theme) && !themes.some((t) => t.id === d.next.theme);
+  const theme = lost ? d.now.theme : mine && d.next.theme !== null ? renamed.get(d.next.theme) ?? d.next.theme : pick(d.was.theme, d.next.theme, d.now.theme);
   return {
     defaults: {
       // (A theme taken away is no new drawing's.)
-      theme: theme !== null && !mine && gone.includes(theme) ? null : theme,
+      theme: theme !== null && (!mine || lost) && gone.includes(theme) ? null : theme,
       direction: pick(d.was.direction, d.next.direction, d.now.direction), template: pick(d.was.template, d.next.template, d.now.template),
     },
     themes,
