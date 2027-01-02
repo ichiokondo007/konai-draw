@@ -3,12 +3,12 @@
 // nothing (but a shape's connection points, see ports.ts).
 import { hasTip, smoothHandle, splitStretch, stretch, cubicAt, stretchCount, turnedHandles, withHandleMoved, withoutPoint } from './bezier.ts';
 import { arrowheadLength, dotRadius } from './arrowheads.ts';
-import { bounds, drawnPoints } from './elements.ts';
+import { bounds, drawnPoints, hasPoints } from './elements.ts';
 import { cornerRadiusOf } from './look.ts';
 import { distToPolyline, insidePolygon } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { canHoldPorts, portPlace, portPlaces } from './ports.ts';
-import { SIDES, STUB, facingSides, isLaidOut, isShaped, labelInMiddle, lineOutline, outward, routePoints, shaped, wayOf } from './route.ts';
+import { SIDES, STUB, bendHandle, facingSides, isLaidOut, isShaped, labelInMiddle, lineOutline, outward, routePoints, shaped, wayOf } from './route.ts';
 import { boxShapeOf, directionOf, shapeOutline } from './shapes.ts';
 import type { RouteEnd } from './route.ts';
 import type { BlockArrowElement, Binding, Box, CurveHandle, DrawElement, FreeshapeElement, ImageElement, LinearElement, MermaidElement, NoteElement, Point, Port, TableElement, ShapeElement, Side } from './types.ts';
@@ -675,6 +675,29 @@ export function throughPoints(el: LinearElement, pts: readonly Point[]): LinearE
   return { ...next, width: b.width, height: b.height };
 }
 
+/** An outline no further in from its box than this is at it: an end there stays as it always was. */
+const AT_BOX = 0.5;
+
+/**
+ * How far in from the middle of each side of the shape's (turned) box its outline is: a triangle's slanted sides, a
+ * box turned aslant. Found as a straight line's end is (see edgePoint). Undefined when it is at the box all round.
+ */
+function insetOf(target: BindableElement, box: Box, gap: number): Record<Side, number> | undefined {
+  // (A turned freeshape's box is that of its points, not of the box its lines end on: as it always was.)
+  if (hasPoints(target)) return undefined;
+  const [cx, cy] = centerOf(target), far = box.width + box.height;
+  const inset = { top: 0, right: 0, bottom: 0, left: 0 };
+  let any = false;
+  for (const side of SIDES) {
+    const [ox, oy] = outward(side);
+    const p = edgePoint(target, [cx + ox * far, cy + oy * far], gap);
+    if (!p) continue;
+    const by = (ox ? box.width : box.height) / 2 + gap - ((p[0] - cx) * ox + (p[1] - cy) * oy);
+    if (by > AT_BOX) { inset[side] = by; any = true; }
+  }
+  return any ? inset : undefined;
+}
+
 /**
  * An elbow or a curve worked out again from its ends: a bound end from its shape's (turned) box, a free end
  * from where it is drawn. The same object when the route has not changed.
@@ -691,7 +714,8 @@ function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableEl
     if (spot) return { point: spot.point, box: null };
     // It names no side but shares the one it leaves by with other lines (see sharedPlaces).
     if (auto && share !== undefined) return { point, box, side: auto, port: sidePoint(target, auto, share, gap) };
-    return { point, box };
+    const inset = box ? insetOf(target, box, gap) : undefined;
+    return inset ? { point, box, inset } : { point, box };
   };
   let a = ends(start, before[0], el.startBinding, place.start, place.startSide), b = ends(end, before[before.length - 1], el.endBinding, place.end, place.endSide);
   // An end tied to a line: at its place on it, or where the other end, a short way out of its side, drops onto it.
@@ -882,6 +906,22 @@ export function updateBoundArrows(elements: readonly DrawElement[], gap: number 
     return out;
   };
   return elements.map((el) => (isLinear(el) ? laid(el) : el));
+}
+
+/**
+ * Where the middle section of the elbow `id` is (across: its x when it is upright, its y when level) at a bend of 0
+ * and of 1: what its handle's drag is measured on. Not always the line's own ends: on a slanted side those are
+ * further in (see insetOf). Null for a line with no middle section.
+ */
+export function bendWay(elements: readonly DrawElement[], id: string): [number, number] | null {
+  const at = (bend: number): Point | null => {
+    const el = updateBoundArrows(elements.map((e) => (e.id === id && isLinear(e) ? { ...e, bend } : e))).find((e) => e.id === id);
+    return el && isLinear(el) ? bendHandle(el) : null;
+  };
+  const a = at(0.25), b = at(0.75);
+  if (!a || !b) return null;
+  const k = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) ? 0 : 1, half = (b[k] - a[k]) / 2;
+  return half ? [a[k] - half, b[k] + half] : null;
 }
 
 /**

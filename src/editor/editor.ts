@@ -197,7 +197,7 @@ export type Action =
   | { mode: 'curveHandle'; id: string; index: number; which: 'in' | 'out'; startX: number; startY: number; original: LinearElement | FreeshapeElement; originals: DrawElement[]; moved: boolean }
   /** A point of a curve freeshape's outline being dragged; `insert`: a stretch's middle, where a point is put in. */
   | { mode: 'outlinePoint'; id: string; index: number; insert: boolean; startX: number; startY: number; original: FreeshapeElement; originals: DrawElement[]; moved: boolean }
-  | { mode: 'bend'; id: string; original: LinearElement; originals: DrawElement[]; moved: boolean }
+  | { mode: 'bend'; id: string; original: LinearElement; way: [number, number] | null; originals: DrawElement[]; moved: boolean }
   /** Dragging a yellow handle of the lone selected block arrow (`original` is it as the drag began). */
   | { mode: 'adjust'; id: string; handle: BlockArrowHandle; startX: number; startY: number; original: BlockArrowElement; originals: DrawElement[]; moved: boolean }
   | { mode: 'erase'; erased: boolean; /** Where the eraser was last (scene). */ last: Point }

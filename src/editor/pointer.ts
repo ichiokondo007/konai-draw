@@ -7,7 +7,7 @@ import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, ro
 import { toolCursor, ROTATE } from '../core/cursors.ts';
 import { elementTypeOf, returnsToSelection } from '../core/tools.ts';
 import { zoomAt, pan } from '../core/view.ts';
-import { BIND_TOLERANCE, anchorAt, anchorTargetAt, bindableAt, unbindUnmoved, moveEnd, bindEndTo, bindingOf, curveDots, endPoints, isLinear, insertWaypoint, lineTargetAt, moveCurveHandle, moveWaypoint, placeOnOutline, portAt, rowAt, removeWaypoint, shareOnLine, toggleCurvePoint, waypointHandles } from '../core/bindings.ts';
+import { BIND_TOLERANCE, anchorAt, anchorTargetAt, bendWay, bindableAt, unbindUnmoved, moveEnd, bindEndTo, bindingOf, curveDots, endPoints, isLinear, insertWaypoint, lineTargetAt, moveCurveHandle, moveWaypoint, placeOnOutline, portAt, rowAt, removeWaypoint, shareOnLine, toggleCurvePoint, waypointHandles } from '../core/bindings.ts';
 import { insertOutlinePoint, moveOutlineHandle, moveOutlinePoint, outlineDots, outlineHandleDots, removeOutlinePoint, toggleOutlinePoint } from '../core/curveShape.ts';
 import type { OutlineDot } from '../core/curveShape.ts';
 import { PORT_DOT } from '../core/ports.ts';
@@ -354,7 +354,7 @@ export function installPointer(editor: Editor): void {
         if (!way.virtual && isShaped(line)) state.activePoint = { id: line.id, index: way.index };
         editor.action = { mode: 'waypoint', id: line.id, index: way.index, insert: way.virtual, startX: x, startY: y, original: line, originals: state.elements, moved: false };
       } else if (line && !end && bendPoint && Math.hypot(x - bendPoint[0], y - bendPoint[1]) <= BEND_REACH / state.view.zoom) {
-        editor.action = { mode: 'bend', id: line.id, original: line, originals: state.elements, moved: false };
+        editor.action = { mode: 'bend', id: line.id, original: line, way: bendWay(state.elements, line.id), originals: state.elements, moved: false };
       } else if (blockArrow && shapeHandle) {
         editor.action = { mode: 'adjust', id: blockArrow.id, handle: shapeHandle, startX: x, startY: y, original: blockArrow, originals: state.elements, moved: false };
       // An end dot is only ever found on the lone selected line, so `line` is there whenever `end` is.
@@ -587,7 +587,7 @@ export function installPointer(editor: Editor): void {
       case 'bend': {
         // The elbow's middle section follows the pointer across; its ends stay.
         action.moved = true;
-        const bent = { ...labelInMiddle(action.original), bend: bendAt(action.original, [x, y]) };
+        const bent = { ...labelInMiddle(action.original), bend: bendAt(action.original, [x, y], action.way) };
         editor.setElements(action.originals.map((el) => (el.id === action.id ? bent : el)));
         break;
       }
