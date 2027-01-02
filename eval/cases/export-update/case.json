@@ -100,7 +100,8 @@
     "app2",
     "db",
     "cache"
-   ]
+   ],
+   "carries": true
   }
  },
  "edit": {}

@@ -1,0 +1,52 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "user",
+    "label": "利用者",
+    "shape": "person"
+   },
+   {
+    "key": "lb",
+    "label": "ロードバランサー"
+   },
+   {
+    "key": "app1",
+    "label": "アプリ A"
+   },
+   {
+    "key": "app2",
+    "label": "アプリ B"
+   },
+   {
+    "key": "db",
+    "label": "データベース",
+    "shape": "cylinder"
+   }
+  ],
+  "edges": [
+   {
+    "from": "user",
+    "to": "lb"
+   },
+   {
+    "from": "lb",
+    "to": "app1"
+   },
+   {
+    "from": "lb",
+    "to": "app2"
+   },
+   {
+    "from": "app1",
+    "to": "db"
+   },
+   {
+    "from": "app2",
+    "to": "db"
+   }
+  ]
+ }
+]

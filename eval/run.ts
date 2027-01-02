@@ -124,7 +124,11 @@ for (const kase of loadCases()) {
       if (await makeStart(kase, ws.work, ws.userData)) copyFileSync(join(ws.work, `${kase.id}.konai`), join(dir, 'start.konai'));
       // A picture exported before: the start drawing as the app's PNG で書き出し writes it (marked, carrying its drawing).
       if (kase.startExport && existsSync(join(ws.work, `${kase.id}.konai`))) {
-        const why = await appExport(ROOT, join(ws.work, `${kase.id}.konai`), join(ws.work, ...kase.startExport.split('/')));
+        const other = loadCases().find((c) => c.id === kase.startExportOf);
+        if (kase.startExportOf && !other) throw new Error(`${kase.id}: no case ${kase.startExportOf}`);
+        const older = other ? join(ws.dir, 'older.konai') : null;
+        if (older && other) writeFileSync(older, (await replay(other)).text);
+        const why = await appExport(ROOT, older ?? join(ws.work, `${kase.id}.konai`), join(ws.work, ...kase.startExport.split('/')));
         if (why) throw new Error(`${kase.id}: the picture to start from could not be made: ${why}`);
         mkdirSync(join(dir, 'start-files'), { recursive: true });
         copyFileSync(join(ws.work, ...kase.startExport.split('/')), join(dir, 'start-files', kase.startExport.split('/').join('_')));

@@ -93,7 +93,7 @@ for (const kase of loadCases()) {
     if (m.strict?.missing.length) console.log(`     ${m.strict.missing.join('; ')}`);
     if (m.person) console.log(`     the person's changes: ${m.person.ok ? 'stand' : m.person.why.join('; ')}${steps ? `  (said to the agent ${steps.userChangesSaid} times)` : ''}`);
     if (kase.selected && steps) console.log(`     selected said to the agent ${steps.selectedSaid} times`);
-    if (m.exports) console.log(`     export: ${m.exports.ok ? `${m.exports.path ?? ''} ${m.exports.width ?? '?'}×${m.exports.height ?? '?'}` : m.exports.why.join('; ')}${steps ? `  (export called ${steps.exports}, refused ${steps.exportsRefused})` : ''}`);
+    if (m.exports) console.log(`     export: ${m.exports.ok ? `${m.exports.path ?? ''} ${m.exports.width ?? '?'}×${m.exports.height ?? '?'}${m.exports.carries ? ', carries its drawing' : ''}${m.exports.untouched ? ', left as it was' : ''}${m.exports.told ? ', the drawing in it spoken of' : ''}` : m.exports.why.join('; ')}${steps ? `  (export called ${steps.exports}, refused ${steps.exportsRefused})` : ''}`);
   }
   result.pass = mostPass(result.runs);
   cases.push(result);

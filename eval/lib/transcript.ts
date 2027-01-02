@@ -131,6 +131,60 @@ export function stepsOf(lines: readonly string[]): Steps {
   return out;
 }
 
+/** One call of the export tool in a record: what was asked for, and what the tool answered. */
+export interface ExportCall {
+  file: string;
+  /** Where the picture was asked to go (in the working folder). */
+  to: string;
+  only: string[] | null;
+  /** `embed` as it was given; null when it was left out. */
+  embed: boolean | null;
+  /** Why it was refused; null when the picture was written. */
+  refused: string | null;
+  /** The answer of a picture written: where (in the working folder), its size, and whether it carries its drawing (null: not said). */
+  path: string | null; width: number | null; height: number | null; bytes: number | null; carries: boolean | null;
+  /** The drawing file was changed after this call: it no longer says what the picture shows. */
+  changedAfter: boolean;
+}
+
+/** A file as a call names it: beside the working folder's root, without "./". */
+const drawingName = (file: string): string => file.replace(/\\/g, '/').replace(/^.*\/work\//, '').replace(/^(\.\/)+/, '');
+
+/** Every export call of a record with its answer, in order. A call without an answer (the session was cut) is left out. */
+export function exportsOf(lines: readonly string[]): ExportCall[] {
+  const calls = new Map<string, { tool: string; input: Json }>();
+  const out: ExportCall[] = [];
+  for (const line of lines) {
+    const msg = parseLine(line);
+    if (!msg || (msg.type !== 'assistant' && msg.type !== 'user')) continue;
+    for (const block of blocks(msg)) {
+      if (block.type === 'tool_use' && typeof block.id === 'string') {
+        calls.set(block.id, { tool: (str(block.name) ?? '').replace(/^mcp__[^_]+(?:-[^_]+)*__/, ''), input: isObject(block.input) ? block.input : {} });
+        continue;
+      }
+      const call = block.type === 'tool_result' && typeof block.tool_use_id === 'string' ? calls.get(block.tool_use_id) : undefined;
+      if (!call) continue;
+      const file = drawingName(str(call.input.file) ?? str(call.input.file_path) ?? '');
+      const said = Array.isArray(block.content) ? block.content.filter(isObject).map((p) => str(p.text) ?? '').join('') : str(block.content) ?? '';
+      if (call.tool === 'export') {
+        const answer = block.is_error === true ? null : parseLine(said);
+        out.push({
+          file, to: drawingName(str(call.input.path) ?? ''), only: Array.isArray(call.input.only) ? call.input.only.map(String) : null, embed: typeof call.input.embed === 'boolean' ? call.input.embed : null,
+          refused: answer ? null : said || 'no answer that can be read',
+          path: str(answer?.path), width: num(answer?.width), height: num(answer?.height), bytes: num(answer?.bytes), carries: typeof answer?.carriesDrawing === 'boolean' ? answer.carriesDrawing : null,
+          changedAfter: false,
+        });
+      } else if (['apply_ops', 'undo', 'Write', 'Edit'].includes(call.tool) && block.is_error !== true) for (const e of out) if (e.file === file) e.changedAfter = true;
+    }
+  }
+  return out;
+}
+
+/** What the session said to the person at its end; '' when the record has no end. */
+export function lastWords(lines: readonly string[]): string {
+  return lines.map(parseLine).filter((m) => m?.type === 'result').map((m) => str(m?.result) ?? '').pop() ?? '';
+}
+
 /** A line of a record with the data of its pictures left out (they are big, and the drawing can be rendered again). */
 export function withoutPictures(line: string): string {
   if (!line.includes('"base64"') && !line.includes('"image"')) return line;
