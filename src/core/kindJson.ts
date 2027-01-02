@@ -15,18 +15,25 @@ export const JSON_EXAMPLE = '{op:"json", title:"order", value:{id:1024, customer
  */
 const TREE = { out: 90, apart: 28, tables: 60, rows: 30, letters: 24, inline: 34 } as const;
 
-interface Row { name: string; value: string; kids: Node[] }
-interface Node { key: string; title: string; mark: string; rows: Row[]; depth: number }
+export interface JsonRow { name: string; value: string; kids: JsonNode[] }
+/** One table: `path`: where what it shows lies in the value (its properties' names, a list's numbers). */
+export interface JsonNode { key: string; title: string; mark: string; rows: JsonRow[]; depth: number; path: string[] }
+type Node = JsonNode;
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const isPlain = (v: unknown): boolean => v === null || typeof v !== 'object';
+/** At most this many letters of a text are shown. */
+export const JSON_LETTERS = TREE.letters;
+/** At most this many of an object's rows are drawn; the last row then says how many more there are. */
+export const JSON_ROWS = TREE.rows;
 /** A plain value as it is written in JSON, a long text cut short. */
-function plain(v: unknown): string {
+export function plain(v: unknown): string {
   if (typeof v === 'string') { const t = v.replace(/\s+/g, ' '); return `"${t.length > TREE.letters ? `${t.slice(0, TREE.letters)}…` : t}"`; }
   return v === null || v === undefined ? 'null' : String(v);
 }
 
-export function applyJson(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+/** The json kind as it is written, read: the value, and the tables it is drawn as (the first one `root`). */
+export function readJson(given: Fields): { raw: Fields; name: string; value: unknown; title: string; all: JsonNode[]; root: JsonNode; x0?: number; y0?: number; keyFor: (parent: string, prop: string) => string } {
   // data is another word for value; a text given as the value is read as the JSON it holds.
   const { data, json, ...others } = given;
   const valued: Fields = given.value === undefined && given.text === undefined && (data !== undefined || json !== undefined) ? { ...others, [typeof (data ?? json) === 'string' ? 'text' : 'value']: data ?? json } : given;
@@ -62,11 +69,11 @@ export function applyJson(given: Fields, host: KindHost, before: KindRecord | un
     if (k && !taken.has(k)) { taken.add(k); return k; }
     for (let n = 1; ; n++) { const short = `${name}.t${n}`; if (!taken.has(short)) { taken.add(short); return short; } }
   };
-  const build = (v: unknown, key: string, heading: string, depth: number): Node => {
+  const build = (v: unknown, key: string, heading: string, depth: number, path: string[]): Node => {
     if (all.length >= TREE.tables) throw new KindError(`this JSON makes more than ${TREE.tables} tables: draw a part of it, or less deep (depth: 2)`);
     const list = Array.isArray(v);
     const entries: [string, unknown][] = list ? (v as unknown[]).map((x, i): [string, unknown] => [String(i), x]) : Object.entries(isObject(v) ? v : {});
-    const node: Node = { key, title: heading, mark: list ? `[ ${entries.length} ]` : '{ }', rows: [], depth };
+    const node: Node = { key, title: heading, mark: list ? `[ ${entries.length} ]` : '{ }', rows: [], depth, path };
     all.push(node);
     const shown = entries.slice(0, TREE.rows);
     for (const [prop, x] of shown) {
@@ -82,24 +89,29 @@ export function applyJson(given: Fields, host: KindHost, before: KindRecord | un
         // A list of plain values: in its row when short, else a table of its own.
         const line = `[${inner.map(plain).join(', ')}]`;
         if (line.length <= TREE.inline) { node.rows.push({ name: prop, value: line, kids: [] }); continue; }
-        node.rows.push({ name: prop, value: mark, kids: [build(x, keyFor(key, prop), label, depth + 1)] });
+        node.rows.push({ name: prop, value: mark, kids: [build(x, keyFor(key, prop), label, depth + 1, [...path, prop])] });
       } else if (inner && inner.every((e) => !isPlain(e))) {
         // A list of objects: the first few, each a table (the row says how many there are).
         const base = keyFor(key, prop);
-        node.rows.push({ name: prop, value: mark, kids: inner.slice(0, items).map((e, i) => build(e, i ? keyFor(base, String(i)) : base, `${label}[${i}]`, depth + 1)) });
-      } else node.rows.push({ name: prop, value: mark, kids: [build(x, keyFor(key, prop), label, depth + 1)] });
+        node.rows.push({ name: prop, value: mark, kids: inner.slice(0, items).map((e, i) => build(e, i ? keyFor(base, String(i)) : base, `${label}[${i}]`, depth + 1, [...path, prop, String(i)])) });
+      } else node.rows.push({ name: prop, value: mark, kids: [build(x, keyFor(key, prop), label, depth + 1, [...path, prop])] });
     }
     if (entries.length > shown.length) node.rows.push({ name: '…', value: `+${entries.length - shown.length}`, kids: [] });
     return node;
   };
   taken.add(name);
-  const root = build(value, name, title, 0);
+  const root = build(value, name, title, 0, []);
+  return { raw, name, value, title, all, root, x0, y0, keyFor };
+}
+
+export function applyJson(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+  const { raw, name, all, root, x0, y0, keyFor } = readJson(given);
 
   const made: string[] = [];
   const rootWas = host.keyed(root.key);
   for (const n of all) {
     const rows = [[n.title, n.mark], ...n.rows.map((r) => [r.name, r.value])];
-    putTable(host, n.key, n.key, rows);
+    putTable(host, n.key, n.key, rows, {}, 2);
     // A column has a little room to spare: a value is one line, though its letters be drawn wider than measured here.
     const drawn = host.keyed(n.key);
     if (drawn?.type === 'table') {

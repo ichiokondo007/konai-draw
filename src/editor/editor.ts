@@ -32,7 +32,7 @@ import type { CellRange, CellRef, TableCommand } from '../core/table.ts';
 import { DEFAULT_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import type { LabelSlot } from '../core/labels.ts';
 import { applyOps } from '../core/ops.ts';
-import type { OpsResult } from '../core/ops.ts';
+import type { OpsContext, OpsResult } from '../core/ops.ts';
 import { allThemes } from '../core/theme.ts';
 import type { Theme } from '../core/theme.ts';
 import type { KindRecord } from '../core/kinds.ts';
@@ -479,7 +479,7 @@ export interface Editor {
   commit(): void;
   /** Apply a list of operations as one undo step, all or nothing (see core/ops.ts and applyOpsNow). */
   /** `icons`: pictures already read, by the names the operations call them (a template's picture slot filled in the pick window). */
-  applyOps(ops: unknown, opts?: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>> }): OpsResult & { revision: number };
+  applyOps(ops: unknown, opts?: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>>; keep?: OpsContext['keep'] }): OpsResult & { revision: number };
   afterChange(): void;
   /** The one way to change the elements; unbinds gone shapes, puts bound ends back on their shapes, drops gone ids from the selection. No undo step. */
   setElements(elements: DrawElement[]): void;
@@ -729,7 +729,10 @@ export interface Editor {
   settingsKept(): void;
   useTheme(id: string, quiet?: boolean): void;
   /** kindWindow.ts: the 型から作る window. */
-  openKinds(): void;
+  /** The 型から作る window: with a diagram's record, to make that one again from its text; else for a new one (or the chosen one). */
+  openKinds(record?: KindRecord): void;
+  /** What operations applied now are applied with (see core/ops.ts). */
+  opsContext(): OpsContext;
   /**
    * liveSync.ts: follow the file of the drawing just opened or saved (`text`: what the file holds; null: none);
    * take a change of the file into the drawing; before saving, take in what the file holds that was not seen yet;
@@ -768,8 +771,6 @@ export interface Editor {
   fitToScene(onlyIfOutside?: boolean): boolean;
   /** Shows what was added to a drawing that holds things, by the least move (see navigator.ts). */
   reveal(ids: readonly string[]): boolean;
-  /** The screen x a thing `width` px wide is put round: the middle of what no panel lies over (see navigator.ts). */
-  freeMiddle(width: number): number;
   /** A drawing just opened with no view of its own (100 % from the origin) is shown whole when part of it cannot be seen (see files.ts). */
   showUnseen(view: { zoom: number; scrollX: number; scrollY: number }): void;
   /** navigator.ts: the small map drawn as things are now (the end of every draw). */
@@ -1475,12 +1476,17 @@ export function createEditor(): Editor {
     afterChange();
   }
 
+  const opsContext = (): OpsContext => ({
+    measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection ?? state.settingsLayer.defaults.direction, background: state.background, themes: allThemes(state.ownThemes), theme: state.theme, kinds: state.kinds,
+    template: (id) => templateNamed(state.templates, id) ?? `no template ${id}`,
+  });
+
   /**
    * Apply a list of operations (see core/ops.ts) as one undo step: all or nothing. Refused when another gesture
    * is going on, or when `expectedRevision` is given and the drawing has changed since (an agent working from an
    * old look of it). A text being typed is finished first.
    */
-  function applyOpsNow(ops: unknown, opts: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>> } = {}): OpsResult & { revision: number } {
+  function applyOpsNow(ops: unknown, opts: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>>; keep?: OpsContext['keep'] } = {}): OpsResult & { revision: number } {
     if (editor.action) return { ok: false, error: 'busy: a drag or drawing is going on', index: -1, revision: state.revision };
     // The 表の色 window shows colours not yet kept, the Mermaid editor a text: an agent waits until it is closed.
     const held = heldBy();
@@ -1489,8 +1495,7 @@ export function createEditor(): Editor {
     if (opts.expectedRevision !== undefined && opts.expectedRevision !== state.revision) {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
     }
-    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection ?? state.settingsLayer.defaults.direction, background: state.background, themes: allThemes(state.ownThemes), theme: state.theme, kinds: state.kinds,
-      template: (id) => templateNamed(state.templates, id) ?? `no template ${id}`,
+    const r = applyOps(state.elements, ops, { ...opsContext(), ...(opts.keep ? { keep: opts.keep } : {}),
       ...(opts.icons ? { image: (id: string) => opts.icons?.[id] ?? `no icon ${id}` } : {}) });
     if (!r.ok) return { ...r, revision: state.revision };
     const lookWas = JSON.stringify([state.theme, state.background, state.diagramDirection, state.kinds]);
@@ -1721,6 +1726,7 @@ export function createEditor(): Editor {
     reloadLibrary: notInstalled('reloadLibrary'),
     openPaper: notInstalled('openPaper'),
     openKinds: notInstalled('openKinds'),
+    opsContext,
     liveArm: () => undefined,
     copyNames: () => undefined,
     liveTake: async () => undefined,
@@ -1730,7 +1736,6 @@ export function createEditor(): Editor {
     presentLive: (elements) => elements,
     fitToScene: notInstalled('fitToScene'),
     reveal: notInstalled('reveal'),
-    freeMiddle: notInstalled('freeMiddle'),
     showUnseen: notInstalled('showUnseen'),
     drawNavigator: () => {},
     fillBitmaps,

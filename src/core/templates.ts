@@ -16,6 +16,7 @@ import { isKey, isRecord, parse, serialize, MAX_KEY } from './scene.ts';
 import type { AppState, Box, DrawElement, Files } from './types.ts';
 import type { KindName } from './kinds.ts';
 import { wordsIn } from './kindBase.ts';
+import { heldKind } from './kindHeld.ts';
 import { datedNow } from './wrap.ts';
 
 /** The folder of a working folder's templates, and of the user's (inside the app's data folder). */
@@ -235,9 +236,17 @@ export function templatesNear(templates: readonly Template[], name: string): Tem
   return templates.map((t) => ({ t, n: score(t) })).filter((s) => s.n > 0).sort((a, b) => b.n - a.n).slice(0, 5).map((s) => s.t);
 }
 
+/** What a template holds of its kinds, with what was changed in them by hand (worked out once for each). */
+const heldOf = new WeakMap<readonly DrawElement[], { key: string; spec: Record<string, unknown> }[]>();
+function heldSpecs(t: Pick<Template, 'elements' | 'appState'>): { key: string; spec: Record<string, unknown> }[] {
+  const was = heldOf.get(t.elements) ?? (t.appState.kinds ?? []).map((k) => ({ key: k.key, spec: heldKind(k, t.elements).spec }));
+  heldOf.set(t.elements, was);
+  return was;
+}
+
 /** The words a slot holds now: what the kind that made the template was told of it (a step's title, a screen's name), else the element's own. */
 export function slotWords(t: Pick<Template, 'elements' | 'appState'>, key: string): string {
-  const told = (t.appState.kinds ?? []).map((k) => wordsIn(k.spec, key, k.key)).find((w) => w !== null);
+  const told = heldSpecs(t).map((k) => wordsIn(k.spec, key, k.key)).find((w) => w !== null);
   if (told !== undefined && told !== null) return told;
   const el = t.elements.find((e) => e.key === key);
   return el ? wordsOf(el) : '';

@@ -4,6 +4,7 @@
 // settings. Nothing about what a template is lives here: reading, finding and writing one is core/templates.ts,
 // and placing one is the template operation (core/ops.ts), as an agent places it.
 import { plainReason } from '../core/kindBase.ts';
+import { kindsWithin } from '../core/kindCopies.ts';
 import { ALL_LIBRARIES } from '../core/library.ts';
 import type { LibraryImage } from '../core/library.ts';
 import { decodeImage } from '../importImage.ts';
@@ -13,8 +14,6 @@ import type { KeptSlot, Template } from '../core/templates.ts';
 import { builtinTemplates } from '../core/builtinTemplates.ts';
 import { DEFAULT_APP_STATE, isKey } from '../core/scene.ts';
 import { parseTagText } from '../core/library.ts';
-import { unionOuterBounds } from '../core/rotate.ts';
-import { toScene } from '../core/view.ts';
 import type { DrawElement } from '../core/types.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
@@ -201,13 +200,9 @@ export function installTemplateWindow(editor: Editor): void {
       fill[key] = `picked:${key}`;
     }
     const empty = !state.elements.length;
-    // In a drawing that holds things it goes where the person is looking: its middle on the middle of the view.
-    const box = unionOuterBounds(t.elements);
-    // (Left to right, the middle of what no panel lies over: so the view need not move to show it.)
-    const [cx, cy] = toScene(state.view, box ? editor.freeMiddle(box.width * state.view.zoom) : canvas.clientWidth / 2, canvas.clientHeight / 2);
+    // In a drawing that holds things it goes right of them, as the operation puts it.
     const prefix = empty ? null : freePrefix(t);
-    const at = empty || !box ? {} : { x: Math.round(cx - box.width / 2), y: Math.round(cy - box.height / 2) };
-    const r = editor.applyOps([{ op: 'template', id: t.id, ...at, ...(prefix ? { prefix } : {}), ...(Object.keys(fill).length ? { fill } : {}) }], Object.keys(icons).length ? { icons } : {});
+    const r = editor.applyOps([{ op: 'template', id: t.id, ...(prefix ? { prefix } : {}), ...(Object.keys(fill).length ? { fill } : {}) }], Object.keys(icons).length ? { icons } : {});
     if (!r.ok) return say(`置けませんでした: ${plainReason(r.error)}`);
     close();
     if (empty) editor.fitToScene(true);
@@ -402,12 +397,12 @@ export function installTemplateWindow(editor: Editor): void {
       slots.push({ key, hint, ...(what ? { what } : {}), ...(given.has(el.id) ? { of: el.id } : {}) });
     }
     // (All of it chosen one by one, or by すべて選ぶ, is the whole drawing too: what it remembers of its kinds goes with it.)
-    const whole = elements.length === state.elements.length;
+    const whole = elements.length === state.elements.length, kinds = whole ? state.kinds : kindsWithin(elements, state.elements, state.kinds);
     const tags = $<HTMLInputElement>('template-tags').value, tagsBefore = remembered()?.tags ?? [];
     // (Left as they were, the tags are what they were: one may hold a mark that parts two here.)
     const meta = { name, description: $<HTMLTextAreaElement>('template-description').value.trim(), tags: tags === tagsBefore.join(', ') ? tagsBefore : parseTagText(tags), slots };
     const text = templateText(elements.map((el) => (given.has(el.id) ? { ...el, key: given.get(el.id) } : el)),
-      { viewBackgroundColor: state.background, ...(state.theme ? { theme: state.theme } : {}), ...(whole && state.kinds.length ? { kinds: state.kinds } : {}) },
+      { viewBackgroundColor: state.background, ...(state.theme ? { theme: state.theme } : {}), ...(kinds.length ? { kinds } : {}) },
       images.files(), meta);
     // Written over the one the person said; else a new file named after it (an id may be taken by a file that cannot be read: the next one then).
     const ids = own.map((t) => t.id);

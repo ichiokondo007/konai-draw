@@ -7,6 +7,7 @@
 import { SLIDE, carriedMoves, easeOut, mergeLive, movedOnly, placeOf, printOf, printsOf, revealPlan, slideFrame } from '../core/liveSync.ts';
 import type { Move, Place } from '../core/liveSync.ts';
 import { parse } from '../core/scene.ts';
+import { livingKinds } from '../core/kindHeld.ts';
 import { outerBounds, unionOuterBounds } from '../core/rotate.ts';
 import { toScreen } from '../core/view.ts';
 import { wordsOf } from '../core/templates.ts';
@@ -460,7 +461,9 @@ export function installLiveSync(editor: Editor): void {
     state.background = paperTo;
     state.theme = themeTo;
     state.diagramDirection = directionTo;
-    state.kinds = r.appState.kinds ?? [];
+    // (A diagram of one's own that the file does not know stays one while something of it stands.)
+    const theirs = r.appState.kinds ?? [];
+    state.kinds = [...theirs, ...livingKinds(m.elements, state.kinds).filter((k) => !theirs.some((o) => o.key === k.key))];
     editor.setElements(m.elements);
     editor.commit();
     const agent = change.by === 'agent';

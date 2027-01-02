@@ -16,8 +16,6 @@ import type { Editor } from './editor.ts';
 const MAP_SIZE: Size = { width: 240, height: 160 };
 /** The view's frame is drawn at least this big, and can be taken hold of a little outside it. */
 const FRAME_MIN = 6, FRAME_GRIP = 3;
-/** The room kept between a thing put on the canvas and the panels beside it. */
-const PLACE_GAP = 12;
 /** The least the panels have to leave, across: for the whole drawing, and for a thing chosen. With less, a panel lies over it. */
 const FIT_LEAST = 192, CHOSEN_LEAST = 80;
 /**
@@ -197,19 +195,6 @@ export function installNavigator(editor: Editor): void {
     return true;
   }
 
-  /**
-   * Where a thing `width` wide (screen px) put on the canvas has its middle, left to right: the middle of what
-   * nothing lies over — right of the style panel (which opens at the left once the thing is selected) when it
-   * fits there, else the middle of all that is left of an open panel.
-   */
-  function freeMiddle(width: number): number {
-    const right = windowSize().width - covered().right;
-    const css = stylePanel ? getComputedStyle(stylePanel) : null;
-    const left = css ? (parseFloat(css.left) || 0) + (parseFloat(css.width) || 0) : 0;
-    const beside = left > 0 && left < right && width <= right - left - 2 * PLACE_GAP;
-    return beside ? (left + right) / 2 : right / 2;
-  }
-
   fitButton.addEventListener('click', () => {
     fitToScene();
   });
@@ -384,7 +369,6 @@ export function installNavigator(editor: Editor): void {
 
   editor.fitToScene = fitToScene;
   editor.reveal = reveal;
-  editor.freeMiddle = freeMiddle;
   editor.drawNavigator = drawNavigator;
   editor.navigatorInfo = () => ({ open: state.minimapOpen, shown, dragging: drag !== null, draws, groundDraws });
 }

@@ -7,6 +7,7 @@ import type { OpsContext } from '../src/core/ops.ts';
 import { DEFAULT_STYLE } from '../src/core/elements.ts';
 import { parseMermaidKind } from '../src/core/mermaidKinds.ts';
 import { mermaidShapes } from '../src/core/mermaidShapes.ts';
+import { heldText, remakeKindOps } from '../src/core/kindRemake.ts';
 import { approxMeasure } from '../src/mcp/measure.ts';
 
 const ctx = (): OpsContext => ({ measure: approxMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font' });
@@ -90,4 +91,15 @@ test('a flowchart is not one of the kinds; a kind given a place is drawn there',
   assert.equal(parseMermaidKind('gantt\n  title x'), null);
   const r = draw('sequenceDiagram\n  A->>B: hi', { x: 500, y: 300 });
   assert.ok(Math.min(...r.elements.map((e) => e.x)) >= 500);
+});
+
+test('a diagram drawn from Mermaid (as one taken apart is) is made again from its own text: the same elements', () => {
+  for (const text of [SEQ, ER, MAP]) {
+    const d = draw(text), kinds = d.kinds ?? [], written = heldText(kinds[0], d.elements);
+    const ops = remakeKindOps(kinds[0], written, d.elements, { ...ctx(), kinds });
+    assert.ok(ops.ok, ops.ok ? '' : ops.error);
+    const again = applyOps(d.elements, ops.ok ? ops.ops : [], { ...ctx(), kinds });
+    assert.ok(again.ok && again.elements.map((e) => e.id).sort().join() === d.elements.map((e) => e.id).sort().join());
+    assert.equal(again.ok && heldText((again.kinds ?? [])[0], again.elements), written);
+  }
 });

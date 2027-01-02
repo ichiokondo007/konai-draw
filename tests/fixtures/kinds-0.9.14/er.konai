@@ -1,0 +1,237 @@
+{
+  "type": "konai-draw",
+  "version": 2,
+  "elements": [
+    {
+      "id": "AokqGcnFMWy6xUHj",
+      "type": "table",
+      "x": 256,
+      "y": 0,
+      "width": 72,
+      "height": 128,
+      "angle": 0,
+      "seed": 859615208,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "columnWidths": [
+        72
+      ],
+      "rowHeights": [
+        32,
+        32,
+        32,
+        32
+      ],
+      "cells": [
+        [
+          {
+            "text": "顧客"
+          }
+        ],
+        [
+          {
+            "text": "顧客ID",
+            "bold": true
+          }
+        ],
+        [
+          {
+            "text": "名前"
+          }
+        ],
+        [
+          {
+            "text": "メール"
+          }
+        ]
+      ],
+      "header": true,
+      "key": "顧客"
+    },
+    {
+      "id": "a7edkJUOWAvZy9ir",
+      "type": "table",
+      "x": 0,
+      "y": 0,
+      "width": 136,
+      "height": 128,
+      "angle": 0,
+      "seed": 1710161650,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "columnWidths": [
+        72,
+        64
+      ],
+      "rowHeights": [
+        32,
+        32,
+        32,
+        32
+      ],
+      "cells": [
+        [
+          {
+            "text": "注文"
+          },
+          {
+            "text": ""
+          }
+        ],
+        [
+          {
+            "text": "注文ID",
+            "bold": true
+          },
+          {
+            "text": ""
+          }
+        ],
+        [
+          {
+            "text": "顧客ID",
+            "italic": true
+          },
+          {
+            "text": ""
+          }
+        ],
+        [
+          {
+            "text": "注文日"
+          },
+          {
+            "text": "date"
+          }
+        ]
+      ],
+      "header": true,
+      "key": "注文"
+    },
+    {
+      "id": "t4l25BFHrqtH9UGa",
+      "type": "line",
+      "x": 140,
+      "y": 80,
+      "width": 112,
+      "height": 32,
+      "angle": 0,
+      "seed": 1484908231,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          56,
+          0
+        ],
+        [
+          56,
+          -32
+        ],
+        [
+          112,
+          -32
+        ]
+      ],
+      "endArrowhead": null,
+      "startArrowhead": null,
+      "route": "elbow",
+      "corners": "sharp",
+      "bend": 0.5,
+      "startBinding": {
+        "elementId": "a7edkJUOWAvZy9ir",
+        "side": "right",
+        "row": 2
+      },
+      "endBinding": {
+        "elementId": "AokqGcnFMWy6xUHj",
+        "side": "left",
+        "row": 1
+      },
+      "key": "注文>顧客",
+      "label": "多 : 1"
+    }
+  ],
+  "appState": {
+    "viewBackgroundColor": "#ffffff",
+    "zoom": 1,
+    "scrollX": 0,
+    "scrollY": 0,
+    "kinds": [
+      {
+        "key": "er",
+        "kind": "er",
+        "spec": {
+          "tables": [
+            {
+              "key": "顧客",
+              "name": "顧客",
+              "columns": [
+                {
+                  "name": "顧客ID",
+                  "pk": true
+                },
+                {
+                  "name": "名前"
+                },
+                {
+                  "name": "メール"
+                }
+              ]
+            },
+            {
+              "key": "注文",
+              "name": "注文",
+              "columns": [
+                {
+                  "name": "注文ID",
+                  "pk": true
+                },
+                {
+                  "name": "顧客ID"
+                },
+                {
+                  "name": "注文日",
+                  "type": "date"
+                }
+              ]
+            }
+          ],
+          "relations": [
+            {
+              "from": "注文.顧客ID",
+              "to": "顧客.顧客ID",
+              "kind": "n-1"
+            }
+          ]
+        },
+        "made": [
+          "注文>顧客"
+        ]
+      }
+    ]
+  },
+  "files": {}
+}

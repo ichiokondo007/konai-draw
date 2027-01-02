@@ -11,6 +11,7 @@ import type { DrawElement, Point } from '../core/types.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
 import { selectedUnits } from '../core/groups.ts';
+import { kindOf } from '../core/kindHeld.ts';
 import { MAX_COLUMNS, MAX_ROWS, cellAt, rangeOf } from '../core/table.ts';
 import type { CellRange, TableCommand } from '../core/table.ts';
 
@@ -64,7 +65,10 @@ export function installContextMenu(editor: Editor): void {
     const up = canRaise(state.elements, state.selectedIds), down = canLower(state.elements, state.selectedIds);
     const units = selectedUnits(state.elements, state.selectedIds, state.editingGroupId);
     const lone = editor.selected().length === 1 ? editor.selected()[0] : null;
+    // A diagram made from a text (型から作る): changed by its text.
+    const made = kindOf(editor.selected(), state.elements, state.kinds);
     return [
+      ...(made ? [item('kindText', '中身の文で直す…', '', true, () => editor.openKinds(made)), 'separator' as const] : []),
       ...tableItems(hit, at),
       ...(lone?.type === 'mermaid' ? [item('mermaidEdit', 'Mermaid を編集…', '', true, () => editor.openMermaidEditor(lone.id)), item('mermaidRelease', '解除して図形にする…', '', true, () => { void editor.releaseMermaid(lone.id); }), 'separator' as const] : []),
       item('cut', '切り取り', 'Ctrl+X', true, cutSelected),

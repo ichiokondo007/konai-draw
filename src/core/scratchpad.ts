@@ -8,6 +8,8 @@ import { placePasted } from './clipboard.ts';
 import { randomId } from './elements.ts';
 import type { Rng } from './elements.ts';
 import { remapGroupIds, wholeGroups, withoutGroups } from './groups.ts';
+import { kindsWithin } from './kindCopies.ts';
+import type { KindRecord } from './kindBase.ts';
 import { parse, serialize } from './scene.ts';
 import type { DrawElement, Files, Point } from './types.ts';
 
@@ -21,26 +23,27 @@ export const MAX_SCRATCHPAD_BYTES = 20 * 1024 * 1024;
 /** An item's small picture (a PNG) is no larger than this. */
 export const MAX_SCRATCHPAD_THUMB_BYTES = 256 * 1024;
 
-/** An item read: its id (its file's name without the extension), its elements and the pictures they use. */
-export interface ScratchpadItem { id: string; elements: DrawElement[]; files: Files }
+/** An item read: its id (its file's name without the extension), its elements, the pictures they use, and the diagrams among them (kindCopies.ts). */
+export interface ScratchpadItem { id: string; elements: DrawElement[]; files: Files; kinds?: KindRecord[] }
 
 /**
  * The text of an item made of `chosen`, which are some of `all` (a drawing's elements): as they are copied — a
  * group only partly chosen is left off them, and a line's end tied to something not chosen stays as it is until
  * the item is placed (see scratchpadCopies). Null when nothing is chosen.
  */
-export function scratchpadText(chosen: readonly DrawElement[], all: readonly DrawElement[], files: Files): string | null {
+export function scratchpadText(chosen: readonly DrawElement[], all: readonly DrawElement[], files: Files, kinds: readonly KindRecord[] = []): string | null {
   if (!chosen.length) return null;
   const whole = wholeGroups(all, new Set(chosen.map((el) => el.id)));
   const kept = chosen.map((el) => withoutGroups(el, new Set((el.groupIds ?? []).filter((g) => !whole.has(g)))));
-  return serialize(kept, {}, files);
+  const held = kindsWithin(chosen, all, kinds);
+  return serialize(kept, held.length ? { kinds: held } : {}, files);
 }
 
 /** An item from its file's text; null when it is no drawing, or an empty one. */
 export function readScratchpadItem(text: string, id: string): ScratchpadItem | null {
   const r = parse(text);
   if (!r.ok || !r.elements.length) return null;
-  return { id, elements: r.elements, files: r.files };
+  return { id, elements: r.elements, files: r.files, ...(r.appState.kinds?.length ? { kinds: r.appState.kinds } : {}) };
 }
 
 /**

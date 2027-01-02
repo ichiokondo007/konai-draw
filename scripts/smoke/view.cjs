@@ -11,6 +11,8 @@ module.exports = async function view({ win, fs, path, profile, stub, sleep, chec
     return false;
   };
   const count = `window.__konaiDebug.state.elements.length`;
+  /** Whether what is chosen (just added) stands right of all the rest. */
+  const BESIDE = `(() => { const s = window.__konaiDebug.state, of = (on) => s.elements.filter((e) => s.selectedIds.has(e.id) === on); return Math.min(...of(true).map((e) => e.x)) > Math.max(...of(false).map((e) => e.x + e.width)); })()`;
   const START = { zoom: 1, scrollX: 0, scrollY: 0 };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const setView = (v) => js(`(() => { window.__konaiDebug.state.view = ${JSON.stringify(v)}; })()`);
@@ -55,8 +57,9 @@ module.exports = async function view({ win, fs, path, profile, stub, sleep, chec
   };
   const FLOW = '利用者 -> Web: 開く\nWeb -> API: 頼む\nAPI -> DB: 探す';
   const WIDE = Array.from({ length: 9 }, (_, i) => `n${i} -> n${i + 1}: Step ${i + 1}`).join('\n');
-  /** A sequence diagram made (or made again) in the 型から作る window; `n`: how many elements there are then. */
-  const makeKind = async (text, n) => {
+  /** A sequence diagram made in the 型から作る window — or, with one of its elements chosen (`again`: its key), made again; `n`: how many elements there are then. */
+  const makeKind = async (text, n, again = null) => {
+    await js(`(() => { const d = window.__konaiDebug; d.select(d.state.elements.filter((e) => e.key === ${JSON.stringify(again)}).map((e) => e.id)); })()`);
     await more('kinds');
     await until('the kinds window opens', `!document.getElementById('kind-window').hidden`);
     await click('#kind-tabs [data-kind=sequence]');
@@ -91,13 +94,13 @@ module.exports = async function view({ win, fs, path, profile, stub, sleep, chec
     await until('the far shape is made', `${count} === 12`);
     await setView({ zoom: 1, scrollX: 20, scrollY: 30 });
     const before = await view();
-    await makeKind(`${FLOW}\nAPI -> Log: 書く`, 15);
+    await makeKind(`${FLOW}\nAPI -> Log: 書く`, 15, 'Web');
     const after = await view();
     check('view: a diagram made again, in sight, leaves the view where it is (a far shape is not gone to)', same(before, after), `${JSON.stringify(before)} → ${JSON.stringify(after)}`);
     // Out of sight: the least move that shows it, at the zoom there is.
     await setView({ zoom: 1, scrollX: 20, scrollY: -30 });
     const moved = await view();
-    await makeKind(`${FLOW}\nAPI -> Log: 書く\nLog -> API: 済み`, 16);
+    await makeKind(`${FLOW}\nAPI -> Log: 書く\nLog -> API: 済み`, 16, 'Web');
     const shown = await view();
     s = await sight(['利用者', 'Web', 'API', 'DB', 'Log']);
     check('view: made again where the toolbar hides it, it is shown by the least move: the same zoom, down only, no further than needed', s.hidden === '' && shown.zoom === moved.zoom
@@ -110,13 +113,13 @@ module.exports = async function view({ win, fs, path, profile, stub, sleep, chec
   s = await sight();
   await shot('view-template.png');
   check('view: a template made into an empty drawing can be seen, under the toolbar', s.hidden === '' && s.zoom <= 1, told(s));
-  // Added to a drawing that holds things: it goes beside the style panel (which opens for it), and the view stays.
+  // Added to a drawing that holds things: right of them, level with their top, and the view goes there by the least move.
   {
     await setView({ zoom: 1, scrollX: 0, scrollY: -1000 });
     const before = await view(), had = (await els()).length;
     await placeTemplate(had);
     s = await sight('selected');
-    check('view: a template added to a drawing is put where no panel lies over it — not under the style panel — and the view stays', s.hidden === '' && s.style === 0 && same(await view(), before), `${JSON.stringify(await view())}; ${told(s)}`);
+    check('view: a template added to a drawing goes right of what is there, and can be seen', s.hidden === '' && await js(BESIDE), `${JSON.stringify(before)} → ${JSON.stringify(await view())}; ${told(s)}`);
   }
 
   // ---- A file written elsewhere (the MCP server's: elements from the origin, no view of its own) ----
@@ -166,9 +169,7 @@ module.exports = async function view({ win, fs, path, profile, stub, sleep, chec
   s = await sight();
   await shot('view-chat.png');
   check('view: with the AI chat open, a wide diagram that is made can be seen: under the toolbar, left of the panel', s.hidden === '' && s.zoom <= 1 && s.zoom >= 0.1, told(s));
-  // A template added to it goes to the middle of what is left of the panel: the view stays, in a window with room
-  // for it beside the panel (1500px wide; at 1280 it is too wide, and the view goes out to show it). (It is wider than the
-  // room between the style panel and the chat: under the style panel it may lie.)
+  // A template added to it is right of it: the view goes there, left of the panel.
   {
     const [wasW, wasH] = win.getContentSize();
     win.setContentSize(1500, wasH); await until('the window is wider', `window.innerWidth === 1500`);
@@ -179,7 +180,7 @@ module.exports = async function view({ win, fs, path, profile, stub, sleep, chec
     await placeTemplate(29);
     s = await sight('selected');
     await shot('view-chat-template.png');
-    check('view: with the AI chat open, a template added to a drawing is not behind the panel, and the view stays', s.hidden === '' && same(await view(), before), `${JSON.stringify(before)} → ${JSON.stringify(await view())}; ${told(s)}`);
+    check('view: with the AI chat open, a template added to a drawing is shown left of the panel', s.hidden === '' && await js(BESIDE), `${JSON.stringify(before)} → ${JSON.stringify(await view())}; ${told(s)}`);
     win.setContentSize(wasW, wasH); await until('the window is as wide as before', `window.innerWidth === ${wasW}`); await js('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
   }
   await click('#chat-close');

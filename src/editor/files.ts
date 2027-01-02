@@ -1,6 +1,7 @@
 // Files: new, open, save, export as PNG (all, or the selection to a file or the clipboard), and loading a scene.
 import rough from 'roughjs';
 import { parse, serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
+import { kindsWithin } from '../core/kindCopies.ts';
 import { reopenPlan } from '../core/reopen.ts';
 import type { MermaidDraft } from '../core/mermaidDraft.ts';
 import { EXPORT_MAX_SIDE, exportPart, exportScale, readExportOptions } from '../core/exportOptions.ts';
@@ -788,12 +789,13 @@ export function installFiles(editor: Editor): void {
 
   /**
    * The text of a drawing for its picture to carry (so that konai-draw can open the picture and change it): what
-   * is drawn, on the drawing's paper and in its theme, with its kinds when it is the whole drawing. Null for a
+   * is drawn, on the drawing's paper and in its theme, with the kinds that lie whole in it. Null for a
    * drawing with a blur in it: what the blur hides would go with the picture.
    */
   function carried(drawn: readonly DrawElement[], whole: boolean): string | null {
     if (state.elements.some((el) => el.type === 'blur')) return null;
-    return serialize(drawn.filter((el) => el.type !== 'blur'), { viewBackgroundColor: state.background, ...(state.theme ? { theme: state.theme } : {}), ...(whole && state.kinds.length ? { kinds: state.kinds } : {}) }, images.files());
+    const kinds = whole ? state.kinds : kindsWithin(drawn, state.elements, state.kinds);
+    return serialize(drawn.filter((el) => el.type !== 'blur'), { viewBackgroundColor: state.background, ...(state.theme ? { theme: state.theme } : {}), ...(kinds.length ? { kinds } : {}) }, images.files());
   }
   const NOT_CARRIED = 'ぼかしがあるので、この PNG には図を入れていません（画像としては使えます）';
   const NOTHING_TO_EXPORT = '書き出す絵がありません';
