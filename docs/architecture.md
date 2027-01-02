@@ -1054,14 +1054,14 @@ sequenceDiagram
 設計：`docs/superpowers/specs/2026-12-20-mcp-export-design.md`。`render` は LLM が確かめるための画像（返事の中だけ）、`export` は渡すための PNG ファイル。
 
 - **流れ**：`mcp/tools.ts` の `exportTo(file, path, options)` → 書く場所の検査（`exportPath`）→ `mcp/render.ts` の `exportFile` が konai-draw を画面なしで起動（`--konai-render 入力 出力 --konai-export=<オプションの JSON を base64>`）→ `main/main.ts` の `renderAndQuit` が隠し窓で `editor.exportDrawing(text, options)`（`editor/files.ts`）を呼ぶ → 返ってきた PNG に印と図を入れて書き、絵の大きさなどを `出力.json` に書く → サーバーが一時ファイルから読んで、検査済みの場所に rename で置く。描き方は `renderPng`（アプリの PNG 書き出しと同じ関数）。
-- **オプション**（`core/exportOptions.ts`）：`scale` 1〜4（既定 2）、`padding` 0〜200（既定 16）、`background`（省くと紙の色。`transparent`・色）、`only`（名前の並び）、`embed`（既定 true）。長辺が 8000px を超えるときは `exportScale` が倍率を下げる。`exportPart` は、名前の要素・グループの全員・名前の図形にすっぽり入っている要素・両端がその中につながった線を、図の順で返す。上にかかるぼかしは一緒に描く（`withBlursOver`）。
+- **オプション**（`core/exportOptions.ts`）：`scale` 1〜4（既定 2）、`padding` 0〜200（既定 16）、`background`（省くと紙の色。`transparent`・色）、`only`（名前の並び）、`embed`（既定 false。0.9.14 までは true）。長辺が 8000px を超えるときは `exportScale` が倍率を下げる。`exportPart` は、名前の要素・グループの全員・名前の図形にすっぽり入っている要素・両端がその中につながった線を、図の順で返す。上にかかるぼかしは一緒に描く（`withBlursOver`）。
 - **透明の背景**：紙を塗らない。線のラベルの下地は、紙の色で塗る代わりに、その部分の線を消す（`render/text.ts` の `drawLineLabel`、`destination-out`）。
-- **書く場所**：作業フォルダの中の `.png` だけ。いちばん近い実在のフォルダの実パスが作業フォルダの中にあること（リンクで外へ出るものは断る）。途中のフォルダは作る。すでにファイルがあるときは、ふつうのファイルで、**konai-draw の印がある PNG だけ**上書きする。違えば断って、空いている別名を言う。
-- **PNG の中身**（`core/pngMeta.ts`。依存なし、CRC32 は自前）：`tEXt` チャンク `Software: konai-draw`（印）、`iTXt` チャンク `konai-draw`（書き出した範囲の図を zlib で圧縮したもの）。ぼかしのある図と `embed: false` のときは図を入れない。圧縮・展開は Node.js の zlib（メインプロセスと MCP）。
+- **書く場所**：作業フォルダの中の `.png` だけ。いちばん近い実在のフォルダの実パスが作業フォルダの中にあること（リンクで外へ出るものは断る）。途中のフォルダは作る。すでにファイルがあるときは、ふつうのファイルで、**konai-draw の印がある PNG だけ**上書きする。違えば断って、空いている別名を言う。その PNG に図が入っていて（`readCarried`）、`embed` が省かれたか、ぼかしのある図で `embed: true` のときは、描く前に断る（図を失うため。`embed: false` の明示で上書きし、`notes` で知らせる）。
+- **PNG の中身**（`core/pngMeta.ts`。依存なし、CRC32 は自前）：`tEXt` チャンク `Software: konai-draw`（印）、`iTXt` チャンク `konai-draw`（書き出した範囲の図を zlib で圧縮したもの）。図を入れるのは `embed: true` のときだけで、ぼかしのある図には入れない。圧縮・展開は Node.js の zlib（メインプロセスと MCP）。
 - **アプリの書き出しも同じ**：印と図を入れるのは `main/pngExport.ts` の `exportBytes(png, drawing)` 1 つで、MCP の書き出し（`renderAndQuit`）とアプリの `export-png`（「PNG で書き出し…」、選択範囲の PNG 保存）の両方が使う。画面側は `editor/files.ts` の `carried(drawn, whole)` で入れる図を作って `api.exportPng(png, name, drawing)` に渡す（人が「編集用の図を含める」を選んだときだけ。`pngWindow.ts`。ぼかしのある図は選べず、尋ねている間にぼかしが入ったときも `null` にしてトーストで知らせる）。クリップボードへのコピーは変えていない。取り出すのは `carriedDrawing`。
 - **アプリで開く**：「開く」で `.png` を選ぶと、メインプロセスが `iTXt` の図を取り出して返す（`path: null`。新しい図として開く）。図が入っていなければ断る。ドロップ・貼り付けした PNG は、今までどおり画像として入る。
-- **返事**：`{path, format, width, height, bytes, scale, replaced?, carriesDrawing?, notes?}`。`notes` は、倍率を下げた・図を入れなかった（ぼかし）・図に注意が残っている、のとき。
-- **説明文**：ツールの説明 254 文字、固定の説明文に 1 句（+50 文字）。手がかりは足していない。
+- **返事**：`{path, format, width, height, bytes, scale, replaced?, carriesDrawing, notes?}`（`carriesDrawing` は PNG だけ。図が入っているか）。`notes` は、倍率を下げた・頼まれた図を入れなかった（ぼかし、SVG）・前の PNG の図が無くなった・図に注意が残っている、のとき。
+- **説明文**：ツールの説明 406 文字、固定の説明文に 1 句（+50 文字）。手がかりは足していない。
 - **SVG**（設計：`docs/superpowers/specs/2026-12-22-leftovers-design.md` §9）：パスが `.svg` で終わると SVG を書く（`format: 'svg'` は `exportTo` がパスから決めてオプションに入れる）。
   - 作り方：描き方は 1 つのまま。`editor/files.ts` の `renderSvg` が、`drawElement`・`drawJoints`（`render.ts`）と rough.js に、canvas の ctx の代わりに `core/svgContext.ts` の `createSvgContext`（描かれたものを SVG の要素として書き取る ctx。DOM なし）を渡す。rough.js には `{ getContext: () => ctx }` を canvas として渡す。
   - 書き取るもの：パス（`<path>`。変形は `transform="matrix(…)"`）、文字（`<text>`。フォント名はそのまま、幅は `textLength` で実測に合わせる。書く線の高さは実 canvas で測って決める：ベースラインの指定は読む側で差があるので使わない）、画像（`<image href="data:…">`）、切り抜き（`<clipPath>`）、乗算（`mix-blend-mode`）、付箋の影（`<filter>` のぼかし）、`destination-out`（それまでに描いたもの全体に `<mask>`）。

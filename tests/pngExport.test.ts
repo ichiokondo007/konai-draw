@@ -47,7 +47,10 @@ test('a PNG the app exported is one the MCP server\'s export writes over', async
     const drawer: ExportDrawer = async () => { const png = exportBytes(PLAIN, null); return { png, info: { width: 2, height: 1, bytes: png.length, scale: 2, lowered: false, elements: 1, carried: false } }; };
     const tools = createTools({ cwd: dir, userDataDir: null, exportDrawer: drawer });
     await tools.applyOps('a.konai', [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } }]);
-    const r = await tools.exportTo('a.konai', 'docs/arch.png');
+    // (With its drawing in it, it is not lost without a word for it.)
+    assert.equal((await tools.exportTo('a.konai', 'docs/arch.png')).ok, false);
+    assert.equal(carriedDrawing(new Uint8Array(readFileSync(join(dir, 'docs', 'arch.png')))), DRAWING);
+    const r = await tools.exportTo('a.konai', 'docs/arch.png', { embed: false });
     assert.ok(r.ok && (r.data as { replaced?: boolean }).replaced === true);
     assert.equal(carriedDrawing(new Uint8Array(readFileSync(join(dir, 'docs', 'arch.png')))), null, 'the old picture is gone');
     // One written by the app before it marked its pictures is still not written over.

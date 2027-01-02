@@ -6379,10 +6379,11 @@ module.exports = async (ctx) => {
     const pixels = (r, expr) => js(`new Promise((ok) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0); const at = (px, py) => [...x.getImageData(px, py, 1, 1).data]; ok(${expr}); }; i.src = ${JSON.stringify(r.png)}; })`);
 
     const usual = await exp({});
+    const whole = await exp({ embed: true });
     const [uw, uh] = dims(png(usual));
-    check('export: with nothing said the picture is the drawing at twice its size with 16 px of room, on its paper, and its drawing goes with it', usual.scale === 2 && usual.lowered === false
+    check('export: with nothing said the picture is the drawing at twice its size with 16 px of room, on its paper, and its drawing goes with it only when asked for', usual.scale === 2 && usual.lowered === false
       && Math.abs(uw - (bounds.width + 32) * 2) < 60 && Math.abs(uh - (bounds.height + 32) * 2) < 60 && (await pixels(usual, 'at(2, 2)')).join() === '255,255,255,255'
-      && typeof usual.drawing === 'string' && JSON.parse(usual.drawing).elements.length === usual.elements, JSON.stringify([uw, uh, bounds]));
+      && usual.drawing === null && usual.notCarried === undefined && typeof whole.drawing === 'string' && JSON.parse(whole.drawing).elements.length === whole.elements, JSON.stringify([uw, uh, bounds]));
     if (shotDir) fs.writeFileSync(path.join(shotDir, '1-export-whole.png'), png(usual));
     const bare = await exp({ scale: 1, padding: 0, background: 'transparent' });
     const [bw, bh] = dims(png(bare));
@@ -6395,12 +6396,12 @@ module.exports = async (ctx) => {
     check('export: a ground named is painted, the room asked for is left', (await pixels(cream, 'at(3, 3)')).slice(0, 3).join() !== '255,255,255' && Math.abs(dims(png(cream))[0] - (bounds.width + 80) * 2) < 60);
 
     // A part: the frame named brings what it holds, and nothing else.
-    const part = await exp({ only: ['data'] });
+    const part = await exp({ only: ['data'], embed: true });
     const held = JSON.parse(part.drawing).elements.map((e) => e.key).sort().join();
     const [pw2] = dims(png(part));
     check('export: only a part — a frame named brings what it holds; the picture is that part\'s size and carries only that part', held === 'cache,data,db' && pw2 < uw * 0.6 && part.elements === 3, JSON.stringify([held, pw2, uw]));
     if (shotDir) fs.writeFileSync(path.join(shotDir, '2-export-part.png'), png(part));
-    const two = await exp({ only: ['web', 'api'] });
+    const two = await exp({ only: ['web', 'api'], embed: true });
     check('export: two things named bring the line between them, not the lines that leave the part', JSON.parse(two.drawing).elements.map((e) => e.key).sort().join() === 'api,web,web>api');
     check('export: a name that is none\'s, a scale that cannot be, and an empty drawing are refused with words', /no element nothing/.test((await exp({ only: ['nothing'] })).error) && /scale must be/.test((await exp({ scale: 9 })).error)
       && /empty/.test((await js(`window.__konaiDebug.exportDrawing(JSON.stringify({ type: 'konai-draw', version: 2, elements: [] }), {})`)).error));
@@ -6410,7 +6411,7 @@ module.exports = async (ctx) => {
     // A drawing with a blur does not go with its picture.
     const withBlur = JSON.parse(text);
     withBlur.elements.push({ ...withBlur.elements[0], id: 'blurblurblurblur', key: undefined, type: 'blur', x: 0, y: 0, width: 60, height: 40, labels: undefined });
-    const hidden = await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(JSON.stringify(withBlur))}, {})`);
+    const hidden = await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(JSON.stringify(withBlur))}, { embed: true })`);
     check('export: a drawing with a blur is not carried in its picture', hidden.drawing === null && hidden.notCarried === 'blur' && (await exp({ embed: false })).drawing === null);
 
     // ---- leftovers: the same drawing as an SVG (drawn by the same code, on a context that writes it down) ----

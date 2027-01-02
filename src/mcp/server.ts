@@ -98,7 +98,8 @@ export async function startServer(): Promise<void> {
 
   server.registerTool('export', {
     description: 'Write the drawing to a PNG or SVG file: for a README, a document, a slide. render is for you to look; export is the finished picture, drawn as konai-draw draws it. '
-      + 'Answers with the path and size, no image. Writing it again after a change replaces it.',
+      + 'Answers with the path, the size and whether the PNG carries its drawing (carriesDrawing), no image. Writing it again after a change replaces it. '
+      + 'A PNG is the picture alone; asked for one that can be edited later (あとで直せる PNG), give embed:true.',
     inputSchema: z.object({
       file,
       path: z.string().describe('Where to write it: a .png or .svg inside the working folder, e.g. "docs/arch.png" (folders are made)'),
@@ -106,7 +107,7 @@ export async function startServer(): Promise<void> {
       padding: z.number().optional().describe('Room round the drawing in px (16)'),
       background: z.string().optional().describe('"transparent", or a colour; left out: the drawing\'s paper'),
       only: z.array(z.string()).optional().describe('Keys of the part to export; a frame brings what it holds. Left out: the whole drawing'),
-      embed: z.boolean().optional().describe('false: the PNG does not carry its drawing (it does unless told, so konai-draw can open it again)'),
+      embed: z.boolean().optional().describe('true: the PNG carries its drawing, so konai-draw can open it and change it (not when it has a blur). Left out: the picture alone; over a PNG that carries one, say true or false'),
     }),
   }, async ({ file, path: to, scale, padding, background, only, embed }) => reply(await tools.exportTo(file, to, { scale, padding, background, only, embed })));
 

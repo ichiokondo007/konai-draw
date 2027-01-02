@@ -30,7 +30,7 @@ import { tableMeasure } from './measure.ts';
 import { exportFile } from './render.ts';
 import type { ExportInfo } from './render.ts';
 import { exportPart, readExportOptions } from '../core/exportOptions.ts';
-import { isExportOfOurs } from '../core/pngMeta.ts';
+import { isExportOfOurs, readCarried } from '../core/pngMeta.ts';
 import { isSvgOfOurs } from '../core/svgContext.ts';
 import { changesBetween } from '../core/liveSync.ts';
 import { noteAgentWrite, readLiveState } from '../main/liveState.ts';
@@ -59,7 +59,8 @@ export interface Tools {
   templates(): Promise<Template[]>;
   /**
    * The drawing in `file` written as a picture at `to` (a .png inside the working folder; its folders are made),
-   * for handing on: see core/exportOptions.ts for `options`. Only a picture konai-draw exported is written over.
+   * for handing on: see core/exportOptions.ts for `options`. Only a picture konai-draw exported is written over;
+   * one that carries its drawing loses it only when `options` says embed: false.
    */
   exportTo(file: unknown, to: unknown, options?: unknown): Promise<ToolResult>;
   /** A warning for each Mermaid diagram of the drawing (of `region`, when given) whose text cannot be drawn: its picture has a frame there. */
@@ -151,7 +152,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
    * no link and no folder; a file already there must be a picture konai-draw exported. The absolute path and
    * whether a file is replaced, or why not.
    */
-  async function exportPath(to: unknown): Promise<{ full: string; replaced: boolean } | { error: string }> {
+  async function exportPath(to: unknown): Promise<{ full: string; replaced: boolean; carries: boolean } | { error: string }> {
     if (typeof to !== 'string' || !to.trim()) return { error: 'path must be where to write the picture: a .png or .svg inside the working folder, e.g. "docs/images/architecture.png"' };
     const ext = path.extname(to).toLowerCase();
     if (ext !== '.png' && ext !== '.svg') return { error: `path must end in .png or .svg (the formats there are)${ext === '.konai' ? ': the drawing itself is the .konai file' : ''}` };
@@ -195,9 +196,9 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
         }
         return { error: `${to} is there already and konai-draw did not export it (only its own exports are written over): choose another name, e.g. "${other.split(path.sep).join('/')}"` };
       }
-      return { full, replaced: true };
+      return { full, replaced: true, carries: ext === '.png' && readCarried(new Uint8Array(there)) !== null };
     } catch {
-      return { full, replaced: false };
+      return { full, replaced: false, carries: false };
     }
   }
 
@@ -562,6 +563,15 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const svg = target.full.toLowerCase().endsWith('.svg');
       const checked = readExportOptions({ ...(options && typeof options === 'object' ? options : {}), format: svg ? 'svg' : 'png' });
       if (typeof checked === 'string') return fail(checked);
+      // The picture there holds a drawing that can be changed, and this one would not: not without a word for it.
+      const blurred = d.elements.some((el) => el.type === 'blur');
+      const unsaid = !options || typeof options !== 'object' || !('embed' in options) || options.embed === undefined;
+      if (target.carries && (unsaid || (checked.embed && blurred))) {
+        return fail(`${String(to)} is there already and carries its editable drawing, which would be lost. Nothing was written: `
+          + (blurred
+            ? 'this drawing has a blur, so its picture cannot carry it (what the blur hides would go with it). Ask the user, then give embed:false to write the picture alone over it, or another path'
+            : 'give embed:true to write a picture that carries the drawing as it is now; or, when the user is content to lose it, embed:false for the picture alone; or another path'));
+      }
       const made = await (opts.exportDrawer ?? exportFile)(full, checked);
       if (typeof made === 'string') return fail(made);
       await readyMermaid(d.elements);
@@ -576,6 +586,8 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const notes = [
         ...(svg ? ['an SVG has no scale (it is sharp at any size); its words are drawn in the fonts of where it is shown, held to their widths'] : []),
         ...(i.lowered ? [`drawn at scale ${i.scale}, not ${checked.scale}: a picture's long side is at most 8000 px`] : []),
+        ...(target.carries && !i.carried ? ['the editable drawing that the picture before carried is gone: tell the user'] : []),
+        ...(svg && checked.embed ? ['an SVG does not carry its drawing: for a picture konai-draw can open and change, export a .png with embed:true'] : []),
         ...(i.notCarried === 'blur' ? ['the picture does not carry its drawing: the drawing has a blur, and what it hides would go with it'] : []),
         ...(left ? [`the drawing still has ${left} warning${left === 1 ? '' : 's'} (describe lists them)`] : []),
       ];
@@ -583,7 +595,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const undrawn = undrawnMermaid(typeof part === 'string' ? d.elements : part);
       return { ok: true, data: {
         path: path.relative(await fs.realpath(opts.cwd), target.full).split(path.sep).join('/'), format: svg ? 'svg' : 'png', width: i.width, height: i.height, bytes: i.bytes, ...(svg ? {} : { scale: i.scale }),
-        ...(target.replaced ? { replaced: true } : {}), ...(i.carried ? { carriesDrawing: true } : {}), ...(undrawn.length ? { warnings: undrawn } : {}), ...(notes.length ? { notes } : {}),
+        ...(target.replaced ? { replaced: true } : {}), ...(svg ? {} : { carriesDrawing: i.carried }), ...(undrawn.length ? { warnings: undrawn } : {}), ...(notes.length ? { notes } : {}),
       } };
     },
 

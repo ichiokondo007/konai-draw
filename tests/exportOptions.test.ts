@@ -13,7 +13,8 @@ const good = (raw: unknown) => { const r = readExportOptions(raw); assert.ok(typ
 const bad = (raw: unknown): string => { const r = readExportOptions(raw); assert.ok(typeof r === 'string'); return r; };
 
 test('the options as they are when nothing is said, and as written', () => {
-  assert.deepEqual(good({}), { scale: 2, padding: 16, background: null, only: null, embed: true, format: 'png' });
+  assert.deepEqual(good({}), { scale: 2, padding: 16, background: null, only: null, embed: false, format: 'png' });
+  assert.equal(good({ embed: true }).embed, true);
   assert.deepEqual(EXPORT_DEFAULTS, { scale: 2, padding: 16 });
   assert.deepEqual(good({ scale: 3, padding: 0, background: 'transparent', only: ['a', 'b'], embed: false }), { scale: 3, padding: 0, background: 'transparent', only: ['a', 'b'], embed: false, format: 'png' });
   assert.equal(good({ background: 'white' }).background, '#ffffff');
