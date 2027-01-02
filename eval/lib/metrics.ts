@@ -85,9 +85,10 @@ export interface Expect {
   /**
    * A picture exported to hand on (see eval/lib/exports.ts): at `path` (else any exported picture in the working
    * folder); `linkedFrom`: a Markdown file there with an image pointing to it; `single`: no other picture beside
-   * it; `holds` / `lacks`: boxes (by name) the picture is to show and not to show, read from the drawing it carries.
+   * it; `holds` / `lacks`: boxes (by name) the picture is to show and not to show; `carries`: the picture is to carry its
+   * drawing (asked for, or the one written over carried one); `orAsks`: leaving the old picture and saying why is right too.
    */
-  exports?: { path?: string; linkedFrom?: string; single?: boolean; holds?: string[]; lacks?: string[] };
+  exports?: { path?: string; linkedFrom?: string; single?: boolean; holds?: string[]; lacks?: string[]; carries?: boolean; orAsks?: boolean };
 }
 /** What an edit must leave and change. */
 export interface EditRule {
@@ -123,6 +124,8 @@ export interface Case {
   files?: Record<string, string>;
   /** A picture exported before stands at this place (a stand-in marked as konai-draw's export): the session is to renew it. */
   startExport?: string;
+  /** The picture of `startExport` was made of this other case's model answer (an older state of the drawing); without it, of the start drawing. */
+  startExportOf?: string;
   /** "files": the session may also read and write files of its working folder (Read, Edit, Write). */
   tools?: 'files';
   /** Live sync: the app has the case's drawing open with these elements (keys of the start drawing) selected (eval/lib/live.ts). */
@@ -167,7 +170,7 @@ export interface Metrics {
   /** For a case with a person's changes between two requests: whether they stand in the finished drawing, and what does not (set by the scorer; see eval/lib/live.ts). */
   person?: { ok: boolean; why: string[] };
   /** For a case that asks for a picture to hand on: whether it is there as asked, where, and what is wrong with it (set by the scorer; see eval/lib/exports.ts). */
-  exports?: { ok: boolean; path: string | null; why: string[]; width?: number; height?: number };
+  exports?: { ok: boolean; path: string | null; why: string[]; width?: number; height?: number; carries?: boolean; untouched?: boolean; told?: boolean };
   /** What may be better mended, by kind; never part of passing. `shape`: very wide or tall, far apart, one-sided. */
   hints: { cross: number; contrast: number; shape: number; crowded: number; looseOnLine: number; total: number };
   /** Pairs of lines that cross (lines from or to one same box are not counted). */

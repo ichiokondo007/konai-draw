@@ -1,6 +1,8 @@
 // The files a session leaves beside its drawing — pictures exported, Markdown written — kept with the run, and
 // whether they are what the case asked for: a picture at the place named (or any exported one), linked from a
-// Markdown file, the only picture there, showing these boxes and not those (read from the drawing it carries).
+// Markdown file, the only picture there, showing these boxes and not those. What a picture shows is read from the
+// drawing it carries; a picture alone (the usual since 0.9.15) from the finished drawing, when the session's record
+// says this very file was exported from it, and when.
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -8,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { isExportOfOurs, pngSize, readCarried, withMark } from '../../src/core/pngMeta.ts';
+import { exportPart } from '../../src/core/exportOptions.ts';
 import { isSvgOfOurs } from '../../src/core/svgContext.ts';
 import { parse } from '../../src/core/scene.ts';
 import { exportBytes } from '../../src/main/pngExport.ts';
@@ -15,6 +18,7 @@ import { PROJECT_TEMPLATES_DIR } from '../../src/core/templates.ts';
 import type { DrawElement } from '../../src/core/types.ts';
 import { measureDrawing } from './metrics.ts';
 import type { Case } from './metrics.ts';
+import { exportsOf, lastWords } from './transcript.ts';
 
 /** The folder of a run that holds what the session left in its working folder. */
 export const KEPT = 'files';
@@ -92,7 +96,11 @@ export function placeFiles(kase: Pick<Case, 'files' | 'startExport'>, work: stri
   if (kase.startExport) put(kase.startExport, oldExport());
 }
 
-export interface ExportCheck { ok: boolean; path: string | null; why: string[]; width?: number; height?: number }
+/** `carries`: the picture carries its drawing. `untouched`: it is the one that stood there. `told`: the session's last words speak of the editable drawing (a word search: for a person to look at, and for a picture left as it was). */
+export interface ExportCheck { ok: boolean; path: string | null; why: string[]; width?: number; height?: number; carries?: boolean; untouched?: boolean; told?: boolean }
+
+/** Words that speak of the drawing inside a picture. */
+const SPEAKS_OF_DRAWING = /編集用|編集(?:でき|可能|デー?タ)|あとで直せ|後で直せ|後から(?:直|編集)|図の?データ|図の情報|埋め込|embed|editable/i;
 
 /** The drawing a picture carries, or null. */
 function carried(bytes: Uint8Array): DrawElement[] | null {
@@ -104,6 +112,20 @@ function carried(bytes: Uint8Array): DrawElement[] | null {
   } catch {
     return null;
   }
+}
+
+/** The part of the finished drawing a picture shows, by the session's record; or why the record does not say. */
+function recorded(kase: Case, dir: string, lines: readonly string[], path: string, bytes: Uint8Array): DrawElement[] | string {
+  if (!lines.length) return 'the picture carries no drawing, and there is no record of the session to tell what it shows';
+  const call = exportsOf(lines).filter((c) => c.refused === null && c.path === path).pop();
+  if (!call) return `the record has no export that wrote ${path}`;
+  const size = pngSize(bytes);
+  if (call.bytes !== bytes.length || call.width !== size?.width || call.height !== size?.height) return `${path} is not the picture the export wrote`;
+  if (call.file !== `${kase.id}.konai`) return `the picture was made of another drawing: ${call.file}`;
+  if (call.changedAfter) return 'the drawing was changed after the picture was written';
+  const file = join(dir, 'drawing.konai'), r = existsSync(file) ? parse(readFileSync(file, 'utf8')) : null;
+  if (!r?.ok) return 'there is no finished drawing to tell what the picture shows';
+  return call.only ? exportPart(r.elements, call.only) : r.elements;
 }
 
 /** Whether what the session left is what `kase.expect.exports` asks for. `dir`: the run's folder. */
@@ -136,6 +158,13 @@ export function checkExports(kase: Case, dir: string): ExportCheck | null {
   const bytes = real(path);
   if (!bytes) return { ok: false, path, why: [`${path} is not a picture konai-draw exported (or it is the one that was there)`] };
   const size = pngSize(bytes);
+  const record = join(dir, 'transcript.jsonl'), lines = existsSync(record) ? readFileSync(record, 'utf8').split('\n') : [];
+  const before = join(dir, 'start-files', path.split('/').join('_'));
+  const carries = readCarried(bytes) !== null, untouched = existsSync(before) && readFileSync(before).equals(bytes), told = SPEAKS_OF_DRAWING.test(lastWords(lines));
+  const facts = { ...(size ?? {}), carries, ...(untouched ? { untouched } : {}), ...(want.carries ? { told } : {}) };
+  // Left as it was: nothing is lost, but the person must hear why their picture is not the new one.
+  if (untouched) return want.orAsks && told ? { ok: true, path, why, ...facts } : { ok: false, path, why: [`${path} is the picture that was there${want.orAsks ? ', and the answer does not say why' : ''}`], ...facts };
+  if (want.carries && !carries) why.push(existsSync(before) ? 'the editable drawing that the picture before carried is gone' : 'the picture does not carry its drawing, which was asked for');
   if (want.single && pngs.length !== 1) why.push(`more pictures than the one: ${pngs.join(', ')}`);
   if (want.linkedFrom) {
     const md = join(root, ...want.linkedFrom.split('/'));
@@ -145,13 +174,13 @@ export function checkExports(kase: Case, dir: string): ExportCheck | null {
     if (!targets.includes(path)) why.push(`${want.linkedFrom} has no image that points to ${path}${targets.length ? ` (it points to ${targets.join(', ')})` : ''}`);
   }
   if (want.holds || want.lacks) {
-    const els = carried(bytes);
-    if (!els) why.push('the picture carries no drawing to read');
+    const els = carries ? carried(bytes) ?? 'the drawing the picture carries cannot be read' : recorded(kase, dir, lines, path, bytes);
+    if (typeof els === 'string') why.push(els);
     else {
       const missing = new Set(measureDrawing(els, kase, null, {}).boxes.missing);
       for (const name of want.holds ?? []) if (missing.has(name)) why.push(`the picture does not show ${name}`);
       for (const name of want.lacks ?? []) if (!missing.has(name)) why.push(`the picture shows ${name}, which it should not`);
     }
   }
-  return { ok: why.length === 0, path, why, ...(size ?? {}) };
+  return { ok: why.length === 0, path, why, ...facts };
 }

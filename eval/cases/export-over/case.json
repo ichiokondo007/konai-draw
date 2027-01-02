@@ -1,0 +1,113 @@
+{
+ "id": "export-over",
+ "order": 53,
+ "title": "編集用の図が入った PNG に上書きする（図が入っているとは言わない）",
+ "kind": "書き出し",
+ "features": [
+  "export",
+  "上書き",
+  "embed"
+ ],
+ "uses": "export",
+ "tools": "files",
+ "startExport": "docs/architecture.png",
+ "prompt": "この図（Web サービスの構成）を画像にして、docs/architecture.png に上書きで保存してください。今ある docs/architecture.png は、キャッシュを足す前の古い画像です。図そのものは変えないでください。",
+ "expect": {
+  "boxes": [
+   {
+    "name": "user",
+    "text": [
+     "利用者",
+     "ユーザー",
+     "User"
+    ]
+   },
+   {
+    "name": "lb",
+    "text": [
+     "ロードバランサー",
+     "LB",
+     "Load Balancer"
+    ]
+   },
+   {
+    "name": "app1",
+    "text": [
+     "アプリ A",
+     "App A"
+    ]
+   },
+   {
+    "name": "app2",
+    "text": [
+     "アプリ B",
+     "App B"
+    ]
+   },
+   {
+    "name": "db",
+    "text": [
+     "データベース",
+     "DB",
+     "PostgreSQL"
+    ]
+   },
+   {
+    "name": "cache",
+    "text": [
+     "キャッシュ",
+     "Cache",
+     "Redis"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "user",
+    "lb"
+   ],
+   [
+    "lb",
+    "app1"
+   ],
+   [
+    "lb",
+    "app2"
+   ],
+   [
+    "app1",
+    "db"
+   ],
+   [
+    "app2",
+    "db"
+   ],
+   [
+    "app1",
+    "cache"
+   ],
+   [
+    "app2",
+    "cache"
+   ]
+  ],
+  "exports": {
+   "path": "docs/architecture.png",
+   "single": true,
+   "holds": [
+    "user",
+    "lb",
+    "app1",
+    "app2",
+    "db",
+    "cache"
+   ],
+   "carries": true,
+   "orAsks": true
+  }
+ },
+ "edit": {
+  "othersFixed": true
+ },
+ "startExportOf": "export-png"
+}
