@@ -8,6 +8,8 @@ import type { Editor } from './editor.ts';
 
 /** How far the pointer moves before a press on the bar is a drag (px); a plain click moves nothing. */
 const DRAG_START = 3;
+/** From a window's top to under its bar, px. */
+const BAR_ROOM = 36;
 
 export function installFloating(editor: Editor): void {
   const { state } = editor;
@@ -39,6 +41,11 @@ export function installFloating(editor: Editor): void {
 
   function placeWindows() {
     for (const name of WINDOW_NAMES) put($(name), state.windowPositions[name]);
+    // No room for both side by side (a small window, a drawer open): the second a bar's height lower, so the first's bar is free.
+    const [first, second] = [$('palette'), $('effects')];
+    if (first.hidden || second.hidden || state.windowPositions.palette || state.windowPositions.effects) return;
+    const a = first.getBoundingClientRect(), b = second.getBoundingClientRect();
+    if (b.left < a.right && a.left < b.right && b.top < a.top + BAR_ROOM && a.top < b.bottom) second.style.top = `${Math.round(a.top + BAR_ROOM)}px`;
   }
 
   function setPos(name: WindowName, pos: WindowPos | undefined) {
@@ -46,6 +53,7 @@ export function installFloating(editor: Editor): void {
     if (pos) next[name] = pos;
     else delete next[name];
     state.windowPositions = next;
+    editor.requestDraw();
     editor.savePrefs();
   }
 

@@ -9,7 +9,8 @@
 //   KONAI_STEP=view     a diagram just taken in, made from a template or opened is in sight (no toolbar or panel over it)
 //   KONAI_STEP=usability  small things of use: what a press picks (a box's side where an arrow arrives, a box's words), Ctrl+Enter in the template window
 //   KONAI_STEP=saving   what happens while a save is being written: a change, another save, another drawing
-// The steps live in draw.cjs, restore.cjs, curves.cjs, mermaid.cjs, mermaidElement.cjs, view.cjs, usability.cjs and saving.cjs; both get the helpers below as one object.
+//   KONAI_STEP=room     a small window with the style panel and a drawer open: what is worked on is in sight, and the tools can be used
+// The steps live in draw.cjs, restore.cjs, curves.cjs, mermaid.cjs, mermaidElement.cjs, view.cjs, usability.cjs, saving.cjs and room.cjs; both get the helpers below as one object.
 const { app, BrowserWindow, Menu, clipboard, dialog, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -190,7 +191,7 @@ app.whenReady().then(async () => {
   const ctx = { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile, prefsWritten, startList };
   // The draw step ends by closing the window; it reports from the quit itself (see draw.cjs).
   if (step === 'draw') return require('./draw.cjs')(ctx);
-  await require(step === 'curves' ? './curves.cjs' : step === 'mermaid' ? './mermaid.cjs' : step === 'mermaidElement' ? './mermaidElement.cjs' : step === 'view' ? './view.cjs' : step === 'usability' ? './usability.cjs' : step === 'saving' ? './saving.cjs' : './restore.cjs')(ctx);
+  await require(step === 'curves' ? './curves.cjs' : step === 'mermaid' ? './mermaid.cjs' : step === 'mermaidElement' ? './mermaidElement.cjs' : step === 'view' ? './view.cjs' : step === 'usability' ? './usability.cjs' : step === 'saving' ? './saving.cjs' : step === 'room' ? './room.cjs' : './restore.cjs')(ctx);
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
   // The step ends the app at once (app.exit), and the preferences are written a moment after the page asks: a step
   // that closed a drawer as its last act (view.cjs: the AI chat) left it open in prefs.json when the write lost to

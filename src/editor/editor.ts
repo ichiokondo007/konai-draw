@@ -414,6 +414,10 @@ export interface Editor {
   toast(message: string, stay?: boolean): void;
   updateTitle(): void;
   scheduleAutosave(): void;
+  /** Show `to` for now (a chosen thing brought out from under a panel): what is saved keeps the view the person left, until they move the view themselves. */
+  lendView(to: View): void;
+  /** The view the person left (or what moved it for them: a fit, a change followed): the one on the screen, but for a lent one. */
+  ownView(): View;
   /** From here on the autosave is written: called once what the start brings back is decided (app.ts). Before that nothing is written, so that the autosave of the start before is never written over by a drawing that is not back yet. */
   startAutosave(): void;
   /** Write the autosave now instead of when the timer runs out. */
@@ -1096,8 +1100,16 @@ export function createEditor(): Editor {
     if (api) autosaveTimer.changed();
   }
 
+  /** The view the app moved by itself (navigator.ts), and the person's own before it: that one is saved while the lent one is on the screen. */
+  let lent: { to: View; own: View } | null = null;
+  const ownView = (): View => (lent?.to === state.view ? lent.own : state.view);
+  const lendView = (to: View) => {
+    lent = { to, own: ownView() };
+    state.view = to;
+  };
+
   /** The drawing's own settings as a file has them: background, view, and the diagram's direction when it has one. */
-  const appStateNow = () => ({ viewBackgroundColor: state.background, ...state.view, ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}), ...(state.theme ? { theme: state.theme } : {}), ...(state.kinds.length ? { kinds: state.kinds } : {}) });
+  const appStateNow = () => ({ viewBackgroundColor: state.background, ...ownView(), ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}), ...(state.theme ? { theme: state.theme } : {}), ...(state.kinds.length ? { kinds: state.kinds } : {}) });
 
   // ---------- the work the drawing is kept as (core/works.ts, main/works.ts) ----------
   // The drawing in the window is one work, with an id of its own; another drawing in the window is another work.
@@ -1606,7 +1618,7 @@ export function createEditor(): Editor {
     spaceDown: false,
     nudging: false,
     pointerScreen: null,
-    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave, flushAtClose, workRenamed, leaveWork, workFresh, keepWork, workKept, workId: () => workId, workName: () => workName, workNamed, workUpToDate, setMermaidDraft, dropMermaidDraft, mermaidDraftGone: () => dropping, mermaidDraft: () => draft, changeCount,
+    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, lendView, ownView, startAutosave, flushAutosave, flushAtClose, workRenamed, leaveWork, workFresh, keepWork, workKept, workId: () => workId, workName: () => workName, workNamed, workUpToDate, setMermaidDraft, dropMermaidDraft, mermaidDraftGone: () => dropping, mermaidDraft: () => draft, changeCount,
     sceneText, markChanged, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, prefsRead, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),

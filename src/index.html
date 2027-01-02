@@ -63,16 +63,6 @@
   <button id="fit-view" data-tip="全体を表示（Shift+1）" aria-label="全体を表示"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/><rect x="8.5" y="9.5" width="7" height="5" rx="1"/></svg></button>
 </div>
 
-<aside id="palette" class="island floating" aria-label="カラーパレット" hidden>
-  <div class="float-bar" data-tip="ドラッグで移動・ダブルクリックで元の位置"><h3>Infographic Pastel</h3><button type="button" class="float-close" aria-label="カラーパレットを閉じる">×</button></div>
-  <div id="palette-modes" class="palette-modes" role="group" aria-label="付け方"></div>
-  <div id="palette-grid"></div>
-</aside>
-<aside id="effects" class="island floating" aria-label="効果線" hidden>
-  <div class="float-bar" data-tip="ドラッグで移動・ダブルクリックで元の位置"><h3>効果線</h3><button type="button" class="float-close" aria-label="効果線を閉じる">×</button></div>
-  <div id="effects-grid" role="group" aria-label="効果線を選ぶ"></div>
-</aside>
-
 <aside id="style-panel" class="island" aria-label="スタイル" hidden>
   <p class="panel-hint" id="mermaid-hint" hidden>文に書いた色はそのままです</p>
   <section data-section="strokeColor"><h3 data-note-label="文字の色" data-highlight-label="色" data-fill-label="塗りの色">線の色</h3><div class="color-row"><div class="row swatches" data-prop="strokeColor" data-palette="shape note"></div>
@@ -156,6 +146,17 @@
     <div class="row layout-row layout-auto"><span class="layout-unit">自動</span><button data-auto-layout="TB" data-tip="つながりに沿って上から下へ並べる" aria-label="つながりに沿って上から下へ並べる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 7V10M12 10L6.5 15M12 10L17.5 15" stroke="var(--accent)"/><rect x="8" y="2" width="8" height="5" rx="1"/><rect x="2.5" y="15" width="8" height="5" rx="1"/><rect x="13.5" y="15" width="8" height="5" rx="1"/></svg><span>↓</span></button><button data-auto-layout="LR" data-tip="つながりに沿って左から右へ並べる" aria-label="つながりに沿って左から右へ並べる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 12H10M10 12L15 6.5M10 12L15 17.5" stroke="var(--accent)"/><rect x="2" y="8" width="5" height="8" rx="1"/><rect x="15" y="2.5" width="5" height="8" rx="1"/><rect x="15" y="13.5" width="5" height="8" rx="1"/></svg><span>→</span></button></div></section>
   <section data-section="opacity"><h3><label for="opacity">透明度</label></h3>
     <input id="opacity" type="range" min="0" max="100" step="10"></section>
+</aside>
+
+<!-- After the style panel: with no room beside it they lie over it (floating.ts). -->
+<aside id="palette" class="island floating" aria-label="カラーパレット" hidden>
+  <div class="float-bar" data-tip="ドラッグで移動・ダブルクリックで元の位置"><h3>Infographic Pastel</h3><button type="button" class="float-close" aria-label="カラーパレットを閉じる">×</button></div>
+  <div id="palette-modes" class="palette-modes" role="group" aria-label="付け方"></div>
+  <div id="palette-grid"></div>
+</aside>
+<aside id="effects" class="island floating" aria-label="効果線" hidden>
+  <div class="float-bar" data-tip="ドラッグで移動・ダブルクリックで元の位置"><h3>効果線</h3><button type="button" class="float-close" aria-label="効果線を閉じる">×</button></div>
+  <div id="effects-grid" role="group" aria-label="効果線を選ぶ"></div>
 </aside>
 
 <!-- The small map (src/editor/navigator.ts): closed, a button; open, the drawing small with the view's frame on it. -->
