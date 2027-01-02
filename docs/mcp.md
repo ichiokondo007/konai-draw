@@ -145,7 +145,7 @@ Windows で気をつけること：
   - **先に一度だけ展開して、中の `AppRun` を登録する**。起動のたびの展開がなくなり、いちばん速い形です。AppImage を入れ替えたら、展開し直してください。
 
     ```
-    ./konai-draw-0.9.12-linux-x86_64.AppImage --appimage-extract      # squashfs-root/ ができます
+    ./konai-draw-0.9.13-linux-x86_64.AppImage --appimage-extract      # squashfs-root/ ができます
     claude mcp add konai-draw -- /path/to/squashfs-root/AppRun --mcp
     ```
 
