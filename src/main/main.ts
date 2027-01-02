@@ -18,7 +18,7 @@ import { addScratchpad, deleteScratchpad, listScratchpad, readScratchpad, setScr
 import { SCRATCHPAD_DIR } from '../core/scratchpad.ts';
 import { registerChatIpc } from './chat.ts';
 import { tidyChatFiles } from './chatPaths.ts';
-import { pngSize } from '../core/pngMeta.ts';
+import { MAX_CARRIED, pngSize } from '../core/pngMeta.ts';
 import { isSvgOfOurs } from '../core/svgContext.ts';
 import { carriedDrawing, exportBytes } from './pngExport.ts';
 import { createLiveWatch, revisionOfText } from './liveWatch.ts';
@@ -51,8 +51,6 @@ const FILTERS = [{ name: 'konai-draw の絵', extensions: ['konai', 'json'] }];
 /** What 開く shows at first: every file it can open — drawings, and the PNGs (one that carries its drawing opens; of another it says how to put it in). */
 const OPENABLE = { name: '開けるファイル（.konai・図の入った .png）', extensions: ['konai', 'json', 'png'] };
 const ALL_FILES = { name: 'すべてのファイル', extensions: ['*'] };
-/** A drawing put into a picture is at most this long (as a drawing's file may be). */
-const MAX_CARRIED = 200 * 1024 * 1024;
 /** An SVG the page hands over is at most this long (its pictures are inside it). */
 const MAX_SVG = 300 * 1024 * 1024;
 const CARRYING_PNG = { name: '図の入った PNG（konai-draw が書き出したもの）', extensions: ['png'] };

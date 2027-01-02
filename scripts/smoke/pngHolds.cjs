@@ -10,7 +10,8 @@ module.exports = async function pngHolds({ stub, check, wc, js, key, click, slee
   fs.mkdirSync(dir, { recursive: true });
   const at = (name) => path.join(dir, name);
   const SECRET = '社外秘の文字ABC', ID = 'secretbox0000001';
-  const shape = (id, x, more = {}) => ({ id, type: 'rectangle', x, y: 300, width: 200, height: 90, ...more });
+  // (With a seed: one made up anew at every reading would be a change of the person's own, and live sync keeps those.)
+  const shape = (id, x, more = {}) => ({ id, type: 'rectangle', x, y: 300, width: 200, height: 90, seed: 7, ...more });
   const blur = { id: 'blur000000000001', type: 'blur', x: 700, y: 300, width: 90, height: 60 };
   const write = (name, elements) => { fs.writeFileSync(`${at(name)}.tmp`, JSON.stringify({ type: 'konai-draw', version: 2, elements, appState: {} })); fs.renameSync(`${at(name)}.tmp`, at(name)); };
   const waitFor = async (what, cond, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (cond()) return true; check(`waited: ${what}`, false, 'not within the time'); return false; };
@@ -156,6 +157,39 @@ module.exports = async function pngHolds({ stub, check, wc, js, key, click, slee
     await answer('late.png', ['Enter']);
     await until('it is said', `document.getElementById('toast').textContent.includes('図を入れていません')`);
     check('png: a blur that came while it was asked keeps the drawing out', onlyPicture(at('late.png')).ok, JSON.stringify(onlyPicture(at('late.png'))));
+
+    // What was selected is taken out of the file from outside while the window asks: nothing is written, and that is said.
+    write('going.konai', [box, shape('other00000000001', 650)]);
+    await open('going.konai', 2);
+    await ofSelection(ID);
+    await click('#context-menu [data-item=savePng]');
+    await until('the window asks', shown);
+    write('going.konai', [shape('other00000000001', 650)]);
+    await until('the selected box is gone', `window.__konaiDebug.state.elements.length === 1`);
+    stub.lastSaveOptions = null;
+    await key('Enter');
+    check('png: what was selected is gone when the answer comes: it is said, and no save dialog comes', await until('it is said', `document.getElementById('toast').textContent.includes('選んだものが無くなった')`, 5000) && stub.lastSaveOptions === null, await toast());
+
+    // A drawing too long to go in (its text made so here: blanks after it): said, for the whole and for a selection; the picture alone is written.
+    await open('plain.konai', 2);
+    write('long.konai', [box]);
+    await open('long.konai', 1);
+    const long = async (go, name) => {
+      stub.lastSaveOptions = null;
+      await js(`document.getElementById('toast').textContent = ''`);
+      await go();
+      await until('the window asks', shown);
+      await key('Down');
+      await js(`(() => { const real = JSON.stringify; window.__realStringify = real; JSON.stringify = (v, ...rest) => { const t = real(v, ...rest); return v?.elements && v.appState ? t + ' '.repeat(200 * 1024 * 1024) : t; }; })()`);
+      try {
+        await key('Enter');
+        check(`png: a drawing too long to go in (${name}): it is said that the picture alone can be written, and no save dialog comes`, await until('it is said', `/大きすぎて.*「画像のみ」なら書き出せます/.test(document.getElementById('toast').textContent)`, 5000) && stub.lastSaveOptions === null, await toast());
+      } finally {
+        await js(`void (JSON.stringify = window.__realStringify)`);
+      }
+    };
+    await long(() => { wc.send('menu', 'exportPng'); }, 'the whole');
+    await long(async () => { await ofSelection(ID); await click('#context-menu [data-item=savePng]'); }, 'a selection');
   } finally {
     stub.nextSave = stub.nextOpen = null;
     await js(`window.__pngChoice = 'drawing'`);

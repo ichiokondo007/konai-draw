@@ -10,6 +10,8 @@ const MARK_KEYWORD = 'Software';
 export const EXPORT_MARK = 'konai-draw';
 /** The keyword of the chunk that carries the drawing (iTXt, compressed). */
 const CARRIED_KEYWORD = 'konai-draw';
+/** A drawing the app puts into a picture is at most this long (its text, before it is compressed; as a drawing's file may be). */
+export const MAX_CARRIED = 200 * 1024 * 1024;
 
 export interface PngChunk { type: string; data: Uint8Array }
 

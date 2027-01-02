@@ -4,6 +4,7 @@ import { parse, serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { reopenPlan } from '../core/reopen.ts';
 import type { MermaidDraft } from '../core/mermaidDraft.ts';
 import { EXPORT_MAX_SIDE, exportPart, exportScale, readExportOptions } from '../core/exportOptions.ts';
+import { MAX_CARRIED } from '../core/pngMeta.ts';
 import { withBlursOver } from '../core/blur.ts';
 import { createSvgContext } from '../core/svgContext.ts';
 import { labelBoxes } from '../core/labels.ts';
@@ -793,6 +794,13 @@ export function installFiles(editor: Editor): void {
   }
   const NOT_CARRIED = 'ぼかしがあるので、この PNG には図を入れていません（画像としては使えます）';
   const NOTHING_TO_EXPORT = '書き出す絵がありません';
+  const SELECTION_GONE = '選んだものが無くなったので、書き出しませんでした';
+  /** Whether a drawing is too long to go into a picture (the app would not write it: main.ts `export-png`); said then. */
+  function tooLongToCarry(text: string | null): boolean {
+    if (text === null || text.length <= MAX_CARRIED) return false;
+    editor.toast('図が大きすぎて、PNG に入れられません（「画像のみ」なら書き出せます）');
+    return true;
+  }
   /**
    * What the PNG is to hold, asked before the picture is drawn and its file asked for (pngWindow.ts); null: given
    * up. The drawing may be changed from outside meanwhile (liveSync.ts): what goes in is taken after the answer,
@@ -819,6 +827,7 @@ export function installFiles(editor: Editor): void {
     if (!holds) return;
     // (Before the picture is drawn, which waits for fonts and pictures: what it carries is what it shows.)
     const text = holds === 'drawing' ? carried(state.elements, true) : null;
+    if (tooLongToCarry(text)) return;
     const png = await renderPng(state.elements);
     if (!png) {
       editor.toast(NOTHING_TO_EXPORT);
@@ -859,8 +868,14 @@ export function installFiles(editor: Editor): void {
     if (!exportBounds(editor.selected())) return;
     const holds = await askHolds(true);
     if (!holds) return;
+    // (Taken out of the drawing from outside while it was asked.)
+    if (!exportBounds(editor.selected())) {
+      editor.toast(SELECTION_GONE);
+      return;
+    }
     // The picture carries what was selected (not the blurs drawn over it), as it is when the picture is begun.
     const text = holds === 'drawing' ? carried(editor.selected(), false) : null;
+    if (tooLongToCarry(text)) return;
     const png = await selectionPng();
     if (!png) return;
     if (await api.exportPng(png, SELECTION_FILE_NAME, text, state.filePath) && holds === 'drawing' && text === null) editor.toast(NOT_CARRIED);
