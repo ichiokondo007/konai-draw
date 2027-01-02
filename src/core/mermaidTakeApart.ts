@@ -10,7 +10,7 @@ import type { MeasureFn, Rng } from './elements.ts';
 import { DEFAULT_FONT } from './fonts.ts';
 import { withoutClosingRepeats } from './freeshape.ts';
 import { LABEL_PADDING, canHoldLabels, labelColor, lineLabelLayout } from './labels.ts';
-import { cornerPatch, withCorner } from './look.ts';
+import { MAX_PX_SCALE, cornerPatch, withCorner } from './look.ts';
 import { WORDS_MIDDLE, inkForBoth, releasedFill, releasedWidth } from './mermaidPaint.ts';
 import type { Painted, PaintedShape } from './mermaidPaint.ts';
 import type { MermaidShapePart, MermaidTextPart, MermaidThing } from './mermaidParts.ts';
@@ -88,7 +88,7 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
   const parts = { width: drawn.width, height: drawn.height, parts: drawn.painted.map((q): Shape | Text => (q.type === 'text' ? { ...q.part, color: q.color, on: q.on } : { ...q.part, ...(q.d !== undefined && q.part.form === 'path' ? { d: q.d } : {}), paint: q } as Shape)) };
   const scale = Math.min(el.width / parts.width, el.height / parts.height);
   // (The fixed px of konai's shapes, as much bigger or smaller; exactly 1:1 they are as they are.)
-  const px = Math.abs(scale - 1) < 1e-6 ? 1 : scale, padding = LABEL_PADDING * px, own = px === 1 ? {} : { pxScale: px };
+  const px = Math.abs(scale - 1) < 1e-6 ? 1 : Math.min(MAX_PX_SCALE, scale), padding = LABEL_PADDING * px, own = px === 1 ? {} : { pxScale: px };
   const left = el.x + (el.width - parts.width * scale) / 2, top = el.y + (el.height - parts.height * scale) / 2;
   const at = ([x, y]: Point, dx = 0, dy = 0): Point => [left + (x + dx) * scale, top + (y + dy) * scale];
   const placed = (b: Box, dx: number, dy: number): Box => { const [x, y] = at([b.x, b.y], dx, dy); return { x, y, width: b.width * scale, height: b.height * scale }; };

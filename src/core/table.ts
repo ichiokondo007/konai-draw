@@ -19,6 +19,8 @@ export const TABLE_PAD_Y = 6;
 export const tablePadX = (el: Pick<TableElement, 'pxScale'>): number => TABLE_PAD_X * (el.pxScale ?? 1);
 /** A column dragged narrower stops here. */
 export const MIN_COLUMN = 24;
+/** The narrowest a column of this table is made: of one released smaller, as much narrower; and a width as it is kept (whole px; of such a one finer, or its words would break). */
+const columnAs = (el: Pick<TableElement, 'pxScale'>, width: number): number => { const k = Math.min(1, el.pxScale ?? 1); return Math.max(MIN_COLUMN * k, k < 1 ? Math.round(width * 100) / 100 : Math.round(width)); };
 /** A new column is at least this wide, and no wider than NEW_COLUMN_MAX (longer text wraps). */
 export const NEW_COLUMN_MIN = 64;
 export const NEW_COLUMN_MAX = 280;
@@ -224,7 +226,7 @@ export function columnBorderAt(el: TableElement, x: number, y: number, tolerance
 /** One column set to a width (at least MIN_COLUMN), the rows fitted again. */
 export function setColumnWidth(el: TableElement, col: number, width: number, measure: MeasureFn): TableElement {
   if (col < 0 || col >= el.columnWidths.length) return el;
-  const columnWidths = el.columnWidths.map((w, i) => (i === col ? Math.max(MIN_COLUMN, Math.round(width)) : w));
+  const columnWidths = el.columnWidths.map((w, i) => (i === col ? columnAs(el, width) : w));
   return fitTable({ ...el, columnWidths }, measure);
 }
 
@@ -232,7 +234,7 @@ export function setColumnWidth(el: TableElement, col: number, width: number, mea
 export function scaleColumns(el: TableElement, width: number, measure: MeasureFn): TableElement {
   const total = sum(el.columnWidths) || 1;
   const k = Math.max(0, width) / total;
-  return fitTable({ ...el, columnWidths: el.columnWidths.map((w) => Math.max(MIN_COLUMN, Math.round(w * k))) }, measure);
+  return fitTable({ ...el, columnWidths: el.columnWidths.map((w) => columnAs(el, w * k)) }, measure);
 }
 
 const emptyCell = (): TableCell => ({ text: '' });

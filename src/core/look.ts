@@ -6,6 +6,8 @@ import type { ElementStyle, ElementType, FillDensity } from './types.ts';
 
 /** The most a radius can be written as, and the most the style panel's slider gives. */
 export const MAX_CORNER_RADIUS = 200;
+/** The most that an element's fixed px are made bigger (ElementBase.pxScale): a release stops there, a file's more is not read. */
+export const MAX_PX_SCALE = 100;
 export const CORNER_SLIDER_MAX = 64;
 /** A note's and a table's corners are never rounder than this (their text reaches into the corners). */
 export const CORNER_LIMITS = { note: 24, table: 24 } as const;

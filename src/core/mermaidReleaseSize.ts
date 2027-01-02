@@ -10,7 +10,7 @@ import { DEFAULT_FONT } from './fonts.ts';
 import { fitToBox } from './hit.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels, labelBoxes, labelsFit } from './labels.ts';
 import type { LabeledElement } from './labels.ts';
-import { MAX_CORNER_RADIUS, readCornerRadius } from './look.ts';
+import { MAX_CORNER_RADIUS, MAX_PX_SCALE, readCornerRadius } from './look.ts';
 import { lineWords } from './mermaidElement.ts';
 import { TABLE_FONT_SIZE, TABLE_PAD_X, fitTable } from './table.ts';
 import type { DrawElement, LinearElement } from './types.ts';
@@ -89,7 +89,7 @@ export function madeSized(elements: readonly DrawElement[], k: number): DrawElem
   const words = (size: number): { labelSize: number } => ({ labelSize: size * k });
   return updateBoundArrows(elements.map((el): DrawElement => {
     const from = bounds(el), to = fitToBox(el, from, { x: from.x * k, y: from.y * k, width: from.width * k, height: from.height * k });
-    const corner = 'cornerRadius' in to && to.cornerRadius !== undefined ? { cornerRadius: readCornerRadius(Math.min(MAX_CORNER_RADIUS, to.cornerRadius * k)) } : {}, px = { ...corner, pxScale: (el.pxScale ?? 1) * k };
+    const corner = 'cornerRadius' in to && to.cornerRadius !== undefined ? { cornerRadius: readCornerRadius(Math.min(MAX_CORNER_RADIUS, to.cornerRadius * k)) } : {}, px = { ...corner, pxScale: Math.min(MAX_PX_SCALE, k) };
     if (to.type === 'text' && el.type === 'text') return { ...to, fontSize: el.fontSize * k, width: el.width * k, height: el.height * k };
     if (to.type === 'table') {
       const { rowMinHeights: least, ...table } = to;

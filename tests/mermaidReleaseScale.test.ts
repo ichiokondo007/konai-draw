@@ -12,7 +12,7 @@ import { mermaidParts } from '../src/core/mermaidParts.ts';
 import { applyOps } from '../src/core/ops.ts';
 import { outerBounds, unionOuterBounds } from '../src/core/rotate.ts';
 import { DEFAULT_APP_STATE, parse, serialize } from '../src/core/scene.ts';
-import { cellLines, fitTable } from '../src/core/table.ts';
+import { cellLines, fitTable, scaleTable, setColumnWidth } from '../src/core/table.ts';
 import type { DrawElement, MermaidElement } from '../src/core/types.ts';
 import { tableMeasure } from '../src/mcp/measure.ts';
 
@@ -133,8 +133,36 @@ test('pxScale: a size picked for the heads is that size; a bad one in a file is 
   assert.ok(line?.type === 'arrow' && line.pxScale === 0.5);
   const picked = applyStyleTo(line, { arrowheadSize: 'large' });
   assert.ok(!('pxScale' in picked) && picked.arrowheadSize === 'large');
-  for (const bad of [0, -1, '2', null, Infinity]) {
+  // The size it has already, picked again: that size too. A style pasted that says the same changes nothing.
+  const big = release(sized(placed(TEXTS.state), 3)).elements.find((e) => e.type === 'arrow' && e.arrowheadSize === 'small');
+  assert.ok(big?.type === 'arrow' && arrowheadLength(big) === 45);
+  const again = applyStyleTo(big, { arrowheadSize: 'small' });
+  assert.ok(!('pxScale' in again) && arrowheadLength(again) === 15);
+  assert.equal(applyStyleTo(big, { arrowheadSize: 'small' }, 'arrow'), big);
+  for (const bad of [0, -1, '2', null, Infinity, 1e5, 1e308]) {
     const read = parse(serialize([{ ...line, pxScale: bad as number }], { ...DEFAULT_APP_STATE }));
     assert.ok(read.ok && !('pxScale' in read.elements[0]), String(bad));
   }
+});
+
+test('a diagram made more than a hundred times as big is released still, and is the same read from a file', () => {
+  for (const kind of ['flowchart LR\n a --> b', 'stateDiagram-v2\n a --> b']) {
+    const els = release(sized(placed(kind), 150)).elements, read = parse(serialize(els, { ...DEFAULT_APP_STATE }));
+    assert.ok(read.ok && els.some((e) => e.pxScale === 100));
+    assert.deepEqual(read.elements, els.map((e) => ({ ...e })), kind);
+  }
+});
+
+test('a table released small, made a little wider: its columns are a little wider, its words on their lines', () => {
+  const table = release(sized(placed(TEXTS.er), 0.25)).elements.find((e) => e.type === 'table');
+  assert.ok(table?.type === 'table' && table.columnWidths.some((w) => w < 24));
+  const wide = scaleTable(table, table.width * 1.01, table.height * 1.01, tableMeasure);
+  wide.columnWidths.forEach((w, i) => assert.ok(Math.abs(w - table.columnWidths[i] * 1.01) < 0.01, `${w} for ${table.columnWidths[i]}`));
+  assert.equal(linesIn(wide), linesIn(table));
+  const [first] = table.columnWidths;
+  assert.ok(Math.abs(setColumnWidth(table, 0, first + 0.5, tableMeasure).columnWidths[0] - first - 0.5) < 0.01);
+  assert.equal(setColumnWidth(table, 0, 1, tableMeasure).columnWidths[0], 6);
+  // One of the usual size is as it was: whole px, 24 at least.
+  const { pxScale: _k, ...usual } = table;
+  assert.deepEqual([30.4, 1].map((w) => setColumnWidth(usual, 0, w, tableMeasure).columnWidths[0]), [30, 24]);
 });
