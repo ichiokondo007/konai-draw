@@ -415,8 +415,8 @@ export interface KonaiApi {
   /** Write one of the user's templates: `id` is its file's name without the extension, `text` a drawing's text with its `template`. `fresh`: a new one — where a file of that id is there already, nothing is written, and the error is 'taken'. */
   templatesSave(id: string, text: string, fresh?: boolean): Promise<{ ok: true } | TemplateFailure>;
   templatesDelete(id: string): Promise<{ ok: true } | TemplateFailure>;
-  /** Take drawings the user picks in as templates (null: cancelled). */
-  templatesImport(): Promise<{ ok: true; added: string[] } | TemplateFailure | null>;
+  /** Take drawings the user picks in as templates (null: cancelled). `seen`: the ids and names of the templates there are that are not the user's; `renamed`: those whose name another had. */
+  templatesImport(seen: { ids: string[]; names: string[] }): Promise<{ ok: true; added: string[]; renamed: { was: string; name: string }[] } | TemplateFailure | null>;
   /** Write the user's templates named into a folder the user picks, as that folder's own (konai-draw.templates/). */
   templatesExportFolder(ids: string[]): Promise<{ ok: true; path: string; count: number } | TemplateFailure | null>;
   /** The scratchpad (core/scratchpad.ts): the items kept, in the order they were made — their ids and small pictures, not their contents. */

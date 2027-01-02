@@ -6438,7 +6438,7 @@ module.exports = async (ctx) => {
       const opened = await fields();
       check('save: a template opened and changed: name, description, tags and slots are as they were, and a slot whose shape is gone is told of', opened.name === '流れ' && opened.description === '問い合わせの流れ' && opened.tags === '業務, 受付' && opened.slots === '補足:補足の文'
         && opened.gone.includes('「受付」') && opened.gone.includes('図から無くなっている'), JSON.stringify(opened));
-      check('save: what the drawing says of itself is kept with it (a draft, or its file)', await js(`JSON.stringify(JSON.parse(window.__konaiDebug.sceneText()).template)`) === JSON.stringify(first.template));
+      check('save: what the drawing says of itself is kept with it (a draft, or its file)', await js(`(() => { const f = JSON.parse(window.__konaiDebug.sceneText()); return JSON.stringify([f.template, f.templateMemo]); })()`) === JSON.stringify([null, { ...first.template, id: '流れ' }]));
       await shot('save-5-slot-gone.png');
       await saveIt(); await untilAsked();
       const replaceAsked = await asked();
@@ -6495,6 +6495,80 @@ module.exports = async (ctx) => {
       const told = await js(`document.getElementById('kind-text').value`);
       check('save: a drawing of a kind with all of it chosen is saved with its kind: placed, it can be written again', stored('枝')?.appState.kinds?.[0]?.kind === 'mindmap' && told.includes('主題') && told.includes('費用'), told);
       await key('Escape'); await sleep(200);
+
+      // Two of one name: the one that was opened is the one replaced, and with none opened nobody guesses.
+      fs.rmSync(userTemplates, { recursive: true, force: true });
+      const outside = path.join(profile, 'save-outside');
+      fs.rmSync(outside, { recursive: true, force: true }); fs.mkdirSync(outside, { recursive: true });
+      await menuCmd('new'); await apply(flow);
+      await more('saveTemplate'); await setValue('#template-name', '構成図');
+      await js(`document.getElementById('template-name').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }))`); await sleep(250);
+      const composing = ids();
+      await key('Return'); await closed();
+      check('save: Enter in the name saves, the Enter of a conversion does not', composing === '' && ids() === '構成図.konai', JSON.stringify([composing, ids()]));
+      // (The same drawing goes on, and is a file of its own: read in, it is called by its file's name. A template of a name that is there gets a number.)
+      fs.writeFileSync(path.join(outside, '注文.konai'), await js(`window.__konaiDebug.sceneText()`));
+      fs.copyFileSync(fileOf('構成図'), path.join(outside, 'よそ.konai'));
+      const readIn = async (name) => {
+        stub.nextOpen = { canceled: false, filePaths: [path.join(outside, name)] };
+        await more('settings'); await click('#settings-tabs [data-tab="templates"]'); await sleep(400);
+        await click('#templates-import');
+        await until('the file is taken in', `!!document.querySelector('#settings-pane [data-template-row="${name.replace('.konai', '')}"]')`);
+        stub.nextOpen = null;
+        const row = await js(`document.querySelector('#settings-pane [data-template-row="${name.replace('.konai', '')}"] strong').textContent`);
+        await click('#settings-close'); await sleep(200);
+        return row;
+      };
+      const ordinary = await readIn('注文.konai'), second = await readIn('よそ.konai');
+      check('import: an ordinary drawing is called by its file\'s name though it was saved as a template once; a template whose name is there gets a number', ordinary === '注文' && second === '構成図 2' && stored('よそ').template.name === '構成図 2', JSON.stringify([ordinary, second]));
+      // (Two of one name, as an older konai-draw let them be.)
+      const twin = stored('構成図'); twin.elements = twin.elements.filter((e) => e.key !== 'out'); fs.writeFileSync(fileOf('双子'), JSON.stringify(twin));
+      const firstWas = fs.readFileSync(fileOf('構成図'), 'utf8');
+      await openStored('双子');
+      await apply([{ op: 'create', element: { type: 'text', key: 'added', x: 0, y: 400, text: '足した' } }]);
+      await more('saveTemplate'); await saveIt(); await untilAsked();
+      await until('the picture of the one that goes', `document.querySelector('#template-ask-picture img')?.src.startsWith('data:image/png')`);
+      await shot('save-8-which.png');
+      await answer('replace'); await closed();
+      check('save: of two of one name the one that was opened is replaced, and the other is as it was', fs.readFileSync(fileOf('構成図'), 'utf8') === firstWas && stored('双子').elements.some((e) => e.key === 'added'), ids());
+      await menuCmd('new'); await apply(flow);
+      await more('saveTemplate'); await setValue('#template-name', '構成図'); await saveIt(); await untilAsked();
+      const unclear = await asked();
+      check('save: with none of them opened, none is replaced: another name is asked for', unclear.includes('いくつかあります') && unclear.endsWith('｜別の名前にする'), unclear);
+      await key('Escape'); await sleep(150);
+
+      // Tab goes round in the window, both ways, the question too.
+      const inside = async (n, mods) => { const on = new Set(); for (let i = 0; i < n; i++) { await key('Tab', mods); on.add(await js(`(() => { const a = document.activeElement; return document.getElementById('template-window').contains(a) ? a.id || a.tagName : 'outside'; })()`)); } return [...on]; };
+      const forward = await inside(9), back = await inside(9, ['shift']);
+      check('save: Tab stays in the window and goes through all of it', [forward, back].every((l) => !l.includes('outside') && ['template-name', 'SUMMARY', 'template-cancel', 'template-run', 'template-close'].every((x) => l.includes(x))), JSON.stringify([forward, back]));
+
+      // Another drawing comes while the window is open: it was about the one before, and is closed.
+      stub.nextOpen = { canceled: false, filePaths: [path.join(outside, '注文.konai')] };
+      await menuCmd('open');
+      await until('the other drawing is open', `!!window.__konaiDebug.state.filePath`);
+      stub.nextOpen = null;
+      const overIt = await shown();
+      await more('saveTemplate');
+      check('save: another drawing opened: the window is closed, and opened again it is about that one', overIt === false && (await fields()).name === '構成図', JSON.stringify(await fields()));
+      await key('Escape'); await sleep(200);
+
+      // A folder's of the same name and id stands before the user's: that one is not written over unseen.
+      fs.mkdirSync(path.join(outside, 'konai-draw.templates'));
+      fs.copyFileSync(fileOf('構成図'), path.join(outside, 'konai-draw.templates', '構成図.konai'));
+      fs.rmSync(fileOf('双子'));
+      await apply([{ op: 'create', element: { type: 'text', key: 'more', x: 0, y: 500, text: 'もっと' } }]);
+      await more('saveTemplate'); await saveIt(); await untilAsked();
+      const hidden = await asked();
+      await answer('rename');
+      const offered = (await fields()).name;
+      await saveIt(); await closed();
+      await more('templates');
+      const listed = await js(`[...document.querySelectorAll('#template-list .tpl-name')].map((n) => n.textContent)`);
+      check('save: where a folder\'s template hides the user\'s of that name, another name is asked for, and what was saved is in the list', hidden.includes('この図のフォルダにあるテンプレート') && hidden.endsWith('｜別の名前にする') && offered === '構成図 3' && listed.includes(offered)
+        && fs.readFileSync(fileOf('構成図'), 'utf8') === firstWas, JSON.stringify([hidden, offered, listed]));
+      await key('Escape'); await sleep(200);
+      await menuCmd('new');
+      fs.rmSync(outside, { recursive: true, force: true });
       fs.rmSync(userTemplates, { recursive: true, force: true });
     }
 

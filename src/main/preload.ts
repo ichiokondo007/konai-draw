@@ -107,7 +107,7 @@ const api: KonaiApi = {
   templatesLoad: (drawing) => ipcRenderer.invoke('templates-load', drawing ?? null),
   templatesSave: (id, text, fresh) => ipcRenderer.invoke('templates-save', id, text, fresh === true),
   templatesDelete: (id) => ipcRenderer.invoke('templates-delete', id),
-  templatesImport: () => ipcRenderer.invoke('templates-import'),
+  templatesImport: (seen) => ipcRenderer.invoke('templates-import', seen),
   templatesExportFolder: (ids) => ipcRenderer.invoke('templates-export-folder', ids),
   scratchpadLoad: () => ipcRenderer.invoke('scratchpad-load'),
   scratchpadRead: (id) => ipcRenderer.invoke('scratchpad-read', id),

@@ -51,6 +51,8 @@ export function installTemplateWindow(editor: Editor): void {
   let own: Template[] = [];
   /** The save window: what its fields held as it opened; a save under way; what Esc answers to the question on the window (null: none is). */
   let filledWith = '', saving = false, askedBack: (() => void) | null = null;
+  /** Counts the times the window was closed: a save that waited goes no further when it was (another drawing came). */
+  let closings = 0;
   let chosen: string | null = null;
   let query = '';
   /** The pick window's picture slots: what was typed to look for a picture, and the picture chosen (by the slot's key). */
@@ -223,6 +225,8 @@ export function installTemplateWindow(editor: Editor): void {
 
   /** What is kept: the selection when there is one, else the whole drawing. */
   const kept = (): DrawElement[] => (state.selectedIds.size ? state.elements.filter((el) => state.selectedIds.has(el.id)) : state.elements);
+  /** What the drawing says of the template it is of: of the one it was opened from or saved as, else what its own file says. */
+  const remembered = () => state.templateMemo ?? state.template;
   const nameBox = () => $<HTMLInputElement>('template-name');
   const quoted = (words: readonly string[]): string => words.slice(0, 3).map((w) => `「${w}」`).join('') + (words.length > 3 ? `など ${words.length} か所` : '');
 
@@ -240,10 +244,10 @@ export function installTemplateWindow(editor: Editor): void {
 
   /** The slots the drawing was kept with whose elements are not in what is saved now: they go, and that is said. */
   function goneWords(): string {
-    const gone = (state.template?.slots ?? []).filter((s) => !slotElement(s, kept()));
+    const gone = (remembered()?.slots ?? []).filter((s) => !slotElement(s, kept()));
     if (!gone.length) return '';
     // Called by what stood there in the template as it is now; else by what was to be written there.
-    const before = [...own, ...state.templates].find((t) => t.name === state.template?.name);
+    const before = own.find((t) => t.id === remembered()?.id) ?? [...own, ...state.templates].find((t) => t.name === remembered()?.name);
     const words = gone.map((s) => ((before?.slots.some((b) => b.key === s.key) && slotWords(before, s.key)) || s.hint || s.key).replace(/\s+/g, ' ').slice(0, 24));
     return `差し替える所だった${quoted(words)}は、${state.selectedIds.size ? '選んだものに入っていない' : '図から無くなっている'}ので、差し替える所から外れます。`;
   }
@@ -254,7 +258,7 @@ export function installTemplateWindow(editor: Editor): void {
   }
 
   function showSave() {
-    const part = state.selectedIds.size > 0, before = state.template, elements = kept();
+    const part = state.selectedIds.size > 0, before = remembered(), elements = kept();
     title.textContent = part ? '選んだものをテンプレートに保存' : 'この図をテンプレートに保存';
     keys.textContent = '自分のテンプレートに保存します ／ Esc 閉じる ／ Ctrl+Enter 保存';
     run.textContent = '保存';
@@ -292,8 +296,13 @@ export function installTemplateWindow(editor: Editor): void {
   }
 
   /** A question in the window's place, over what is written in it (which stays). `back`: what Esc answers. The first button has the focus. */
-  function ask(words: readonly string[], buttons: readonly { id: string; text: string; primary?: boolean; run: () => void }[], back: () => void) {
+  function ask(words: readonly string[], buttons: readonly { id: string; text: string; primary?: boolean; run: () => void }[], back: () => void, picture?: Template) {
     $('template-ask-words').replaceChildren(...words.filter(Boolean).map((text) => h('p', { text })));
+    if (picture) {
+      const img = h('img', { class: 'tpl-thumb', alt: '今あるテンプレートの絵' });
+      void thumbnail(picture).then((url) => { if (url) img.src = url; });
+      $('template-ask-words').append(h('figure', { id: 'template-ask-picture' }, h('figcaption', { text: '今ある方（置き換えると無くなります）' }), img));
+    }
     $('template-ask-buttons').replaceChildren(...buttons.map((b) => {
       const el = h('button', { type: 'button', 'data-answer': b.id, class: b.primary ? 'primary' : undefined, text: b.text });
       el.addEventListener('click', b.run);
@@ -316,7 +325,7 @@ export function installTemplateWindow(editor: Editor): void {
     const rename = () => {
       answered();
       const box = nameBox();
-      box.value = freeTemplateName(name, [...own, ...state.templates]);
+      box.value = freeTemplateName(name, [...own, ...state.templates].flatMap((x) => [x.name, x.id]));
       box.focus();
       box.select();
     };
@@ -326,12 +335,16 @@ export function installTemplateWindow(editor: Editor): void {
       ask([`「${name}」は、${t.source === 'builtin' ? '始めから入っている見本' : 'この図のフォルダにあるテンプレート'}が使っている名前です。`, 'それは書き換えられないので、別の名前で保存してください。'], [other], back);
       return;
     }
+    if (taken.by === 'unclear') {
+      ask([`「${t.name}」という名前の自分のテンプレートが、いくつかあります。`, 'どれを置き換えるか決められないので、別の名前で保存してください。'], [other], back);
+      return;
+    }
     const part = state.selectedIds.size > 0 && kept().length < state.elements.length;
     // What was said of the one that goes, and is not said of this one.
     const lost = [t.description && !$<HTMLTextAreaElement>('template-description').value.trim() && '説明', t.tags.length && !$<HTMLInputElement>('template-tags').value.trim() && 'タグ',
       t.slots.length && !body.querySelector('input[data-slot-of]:checked') && '差し替える所'].filter(Boolean);
     ask([`「${t.name}」は、もうあります。`, part ? `選んでいるもの（${kept().length} 個）だけに置き換えますか？` : '今の図に置き換えますか？', lost.length ? `前の${lost.join('・')}は無くなります。` : '', goneWords()],
-      [other, { id: 'replace', text: '置き換える', primary: true, run: () => { answered(); replace(); } }], back);
+      [other, { id: 'replace', text: '置き換える', primary: true, run: () => { answered(); replace(); } }], back, t);
   }
 
   /** `over`: the template the person said is to be replaced (its id). */
@@ -343,10 +356,12 @@ export function installTemplateWindow(editor: Editor): void {
     if (!kept().length) return say('保存する絵がありません');
     say('');
     saving = root.inert = true;
+    const of = closings;
     try {
       // (Read again: another window may have saved one meanwhile.)
       await loadTemplates();
-      const taken = nameTaken(name, own, state.templates, state.template);
+      if (of !== closings) return;
+      const taken = nameTaken(name, own, state.templates, remembered()?.id);
       if (taken && !(taken.by === 'own' && taken.template.id === over)) {
         root.inert = false;
         return askName(name, taken, () => void save(taken.template.id));
@@ -361,7 +376,7 @@ export function installTemplateWindow(editor: Editor): void {
   }
 
   async function write(name: string, over: string | null) {
-    const elements = kept();
+    const elements = kept(), of = closings;
     if (!api) return;
     if (!elements.length) return say('保存する絵がありません');
     // A slot's element needs a key: the one it has, else the one its template gave it, else one made from its words (or slot-1, slot-2…).
@@ -373,7 +388,7 @@ export function installTemplateWindow(editor: Editor): void {
       if (!box.checked) continue;
       const el = elements.find((e) => e.id === box.dataset.slotOf);
       if (!el) continue;
-      const before = state.template?.slots.find((s) => slotElement(s, elements)?.id === el.id);
+      const before = remembered()?.slots.find((s) => slotElement(s, elements)?.id === el.id);
       let key = el.key;
       if (key === undefined) {
         const words = wordsOf(el).trim().replace(/\s+/g, '-').slice(0, 24);
@@ -388,7 +403,7 @@ export function installTemplateWindow(editor: Editor): void {
     }
     // (All of it chosen one by one, or by すべて選ぶ, is the whole drawing too: what it remembers of its kinds goes with it.)
     const whole = elements.length === state.elements.length;
-    const tags = $<HTMLInputElement>('template-tags').value, tagsBefore = state.template?.tags ?? [];
+    const tags = $<HTMLInputElement>('template-tags').value, tagsBefore = remembered()?.tags ?? [];
     // (Left as they were, the tags are what they were: one may hold a mark that parts two here.)
     const meta = { name, description: $<HTMLTextAreaElement>('template-description').value.trim(), tags: tags === tagsBefore.join(', ') ? tagsBefore : parseTagText(tags), slots };
     const text = templateText(elements.map((el) => (given.has(el.id) ? { ...el, key: given.get(el.id) } : el)),
@@ -396,13 +411,13 @@ export function installTemplateWindow(editor: Editor): void {
       images.files(), meta);
     // Written over the one the person said; else a new file named after it (an id may be taken by a file that cannot be read: the next one then).
     const ids = own.map((t) => t.id);
-    let res: Awaited<ReturnType<typeof api.templatesSave>>;
+    let id = over ?? '', res: Awaited<ReturnType<typeof api.templatesSave>>;
     if (over !== null) res = await api.templatesSave(over, text);
     else {
       // (Not an id of the folder's or konai-draw's either: of two with one id only the first is shown.)
       ids.push(...state.templates.map((t) => t.id));
       for (;;) {
-        const id = templateIdFrom(name, ids);
+        id = templateIdFrom(name, ids);
         res = await api.templatesSave(id, text, true);
         if (res.ok || res.error !== 'taken' || ids.length > 1000) break;
         ids.push(id);
@@ -410,12 +425,13 @@ export function installTemplateWindow(editor: Editor): void {
     }
     if (!res.ok) return say(`保存できませんでした: ${res.error}`);
     // The drawing says from now on what its template says: the next save begins with it.
-    if (whole) {
-      state.template = meta;
+    // (In its file it is with the next save: a file is not called changed for it.)
+    if (whole && of === closings) {
+      state.templateMemo = { ...meta, id };
       editor.scheduleAutosave();
     }
     await loadTemplates();
-    close();
+    if (of === closings) close();
     editor.toast(over !== null ? `テンプレート「${name}」を置き換えました` : `テンプレート「${name}」を保存しました`);
   }
 
@@ -441,7 +457,8 @@ export function installTemplateWindow(editor: Editor): void {
     if (e.target instanceof Node && root.contains(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
-    if (isLeaveKey(e)) leave();
+    if (mode === 'save' && e.key === 'Tab') (askedBack ? askBox.querySelector('button') : nameBox())?.focus();
+    else if (isLeaveKey(e)) leave();
     else if (isSubmitKey(e) && !askedBack) submit();
   }
 
@@ -475,6 +492,7 @@ export function installTemplateWindow(editor: Editor): void {
   function close() {
     if (root.hidden) return;
     answered();
+    closings++;
     root.hidden = true;
     backdrop.hidden = true;
     window.removeEventListener('keydown', outsideKey, true);
@@ -482,7 +500,27 @@ export function installTemplateWindow(editor: Editor): void {
     editor.updateUi();
   }
 
+  /** Tab goes round in the save window: behind it lies the drawing's page. */
+  function goRound(e: KeyboardEvent) {
+    const all = [...root.querySelectorAll<HTMLElement>('button, input, textarea, summary')].filter((el) => !el.matches(':disabled') && el.checkVisibility());
+    const at = all.findIndex((el) => el === document.activeElement), next = e.shiftKey ? at - 1 : at + 1;
+    if (at >= 0 && next >= 0 && next < all.length) return;
+    e.preventDefault();
+    all.at(e.shiftKey ? -1 : 0)?.focus();
+  }
+
   root.addEventListener('keydown', (e) => {
+    if (mode === 'save') {
+      if (e.key === 'Tab') return goRound(e);
+      // (A key held down since the name does not answer the question that came of it.)
+      if (e.key === 'Enter' && e.repeat && askedBack) return e.preventDefault();
+      // Enter in the name saves (not the one that ends a conversion).
+      if (e.key === 'Enter' && e.target === nameBox() && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        if (!e.repeat) submit();
+        return;
+      }
+    }
     if (isLeaveKey(e)) {
       e.preventDefault();
       e.stopPropagation();
@@ -513,7 +551,7 @@ export function installTemplateWindow(editor: Editor): void {
       const edit = h('button', { type: 'button', text: '開く', 'data-template-open': t.id, 'data-tip': 'このテンプレートを図として開きます。直したら、「この図をテンプレートに保存」で置き換えられます（名前や説明は前のまま入っています）' });
       edit.addEventListener('click', async () => {
         const full = templateText(t.elements, t.appState, t.files, t);
-        if (await editor.openText(full)) { editor.closeSettings(); editor.fitToScene(true); }
+        if (await editor.openText(full, { name: t.name, description: t.description, tags: t.tags, slots: t.slots, ...(t.source === 'user' ? { id: t.id } : {}) })) { editor.closeSettings(); editor.fitToScene(true); }
       });
       const isUsual = usual === t.id;
       const drop = t.source === 'user' ? h('button', { type: 'button', text: '消す', 'data-template-delete': t.id }) : null;
@@ -541,10 +579,11 @@ export function installTemplateWindow(editor: Editor): void {
     });
     const read = h('button', { type: 'button', text: '読み込む…', id: 'templates-import', 'data-tip': '.konai のファイルを、自分のテンプレートに入れます' });
     read.addEventListener('click', async () => {
-      const res = api ? await api.templatesImport() : null;
+      const others = state.templates.filter((t) => t.source !== 'user');
+      const res = api ? await api.templatesImport({ ids: others.map((t) => t.id), names: others.map((t) => t.name) }) : null;
       if (!res) return;
       if (!res.ok) return tell(res.error, true);
-      tell(`${res.added.length} 個を読み込みました`);
+      tell(`${res.added.length} 個を読み込みました${res.renamed.length ? `（同じ名前があったので、${res.renamed.map((x) => `「${x.was}」は「${x.name}」`).join('、')}にしました）` : ''}`);
       await reload();
     });
     const out = h('button', { type: 'button', text: 'フォルダに書き出す…', id: 'templates-export', 'data-tip': '選んだフォルダに konai-draw.templates を作って、自分のテンプレートを置きます。そのフォルダの図と、そこで起動した AI が使えます' });
@@ -563,6 +602,12 @@ export function installTemplateWindow(editor: Editor): void {
 
   editor.openTemplates = (id) => open('pick', id);
   editor.openSaveTemplate = () => open('save');
+  editor.closeSaveTemplate = () => {
+    if (root.hidden || mode !== 'save') return;
+    const lost = !saving && written() !== filledWith;
+    close();
+    if (lost) editor.toast('別の図を開いたので、テンプレートの保存をやめました');
+  };
   editor.loadTemplates = loadTemplates;
   editor.templatesPane = templatesPane;
 }

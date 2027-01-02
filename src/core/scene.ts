@@ -111,7 +111,7 @@ function cleanBinding(v: unknown): Binding | null {
 
 /** `files` maps fileId to { mimeType, dataURL }; only the entries some image uses are written. */
 export function serialize(elements: readonly DrawElement[], appState: Partial<AppState>, files: Files = {}): string {
-  const { template, ...own } = appState;
+  const { template, templateMemo, ...own } = appState;
   return JSON.stringify({
     type: FILE_TYPE,
     version: FILE_VERSION,
@@ -119,6 +119,7 @@ export function serialize(elements: readonly DrawElement[], appState: Partial<Ap
     appState: { ...DEFAULT_APP_STATE, ...own },
     files: pruneFiles(files, elements),
     ...(template ? { template } : {}),
+    ...(templateMemo ? { templateMemo } : {}),
   }, null, 2);
 }
 
@@ -327,7 +328,7 @@ export function parse(text: string): ParseResult {
   // A Mermaid diagram's one colour is that of its words and lines: with none (0.9.10 put it so after a shape with no line) nothing of it is seen.
   const inked = (el: DrawElement | null): DrawElement | null => (el?.type === 'mermaid' && el.strokeColor === 'transparent' ? { ...el, strokeColor: inkOn(paper, el.strokeColor) } : el);
   const direction = FLOW_DIRECTIONS.find((d) => d === raw.diagramDirection);
-  const template = readKeptTemplate(data.template);
+  const template = readKeptTemplate(data.template), templateMemo = readKeptTemplate(data.templateMemo);
   return {
     ok: true,
     // Bindings to shapes missing from the file, or to things that cannot be bound, come loose.
@@ -341,6 +342,7 @@ export function parse(text: string): ParseResult {
       ...(isThemeId(raw.theme) ? { theme: raw.theme } : {}),
       ...(readKinds(raw.kinds).length ? { kinds: readKinds(raw.kinds) } : {}),
       ...(template ? { template } : {}),
+      ...(templateMemo ? { templateMemo } : {}),
     },
     files: cleanFiles(data.files),
   };

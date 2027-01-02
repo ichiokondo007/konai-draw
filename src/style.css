@@ -966,6 +966,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #template-gone[hidden] { display: none; }
 #template-ask { padding: 4px 14px 14px; font-size: 14px; line-height: 1.6; }
 #template-ask p { margin: 0 0 6px; overflow-wrap: anywhere; }
+#template-ask-picture { width: 260px; margin: 8px 0 0; }
+#template-ask-picture figcaption { margin-bottom: 4px; color: var(--muted); font-size: 12px; }
+#template-ask-picture .tpl-thumb { height: 140px; }
 #template-ask-buttons, .tpl-drop-ask div { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 #template-ask-buttons { margin-top: 12px; }
 #template-ask-buttons button { height: 32px; padding: 0 18px; border-radius: 8px; border: 1.5px solid #9ca3af; background: #f3f4f6; font-weight: 600; }

@@ -39,9 +39,10 @@ export interface TemplateMeta { name: string; description: string; tags: string[
 /**
  * What an open drawing says of itself as a template: what the 保存 window is filled with the next time. Its slots may
  * be of elements that are gone by now (the window says so), and one saved from a drawing whose element had no key
- * names the element by its id (`of`): the key was given to the template's copy only.
+ * names the element by its id (`of`): the key was given to the template's copy only. `id`: which of the user's
+ * templates it is (two may have one name).
  */
-export interface KeptTemplate extends TemplateMeta { slots: KeptSlot[] }
+export interface KeptTemplate extends TemplateMeta { slots: KeptSlot[]; id?: string }
 export interface KeptSlot extends TemplateSlot { of?: string }
 /** Where a template comes from: the working folder, the user's own, or konai-draw itself. */
 export type TemplateSource = 'project' | 'user' | 'builtin';
@@ -91,7 +92,8 @@ export function readKeptTemplate(raw: unknown): KeptTemplate | null {
     const id = list.find((v) => isRecord(v) && v.key === key);
     return isRecord(id) && typeof id.of === 'string' && id.of ? id.of : undefined;
   };
-  return { ...meta, slots: meta.slots.map((s) => ({ ...s, ...(of(s.key) ? { of: of(s.key) } : {}) })) };
+  const id = isRecord(raw) && typeof raw.id === 'string' ? raw.id : '';
+  return { ...meta, slots: meta.slots.map((s) => ({ ...s, ...(of(s.key) ? { of: of(s.key) } : {}) })), ...(id ? { id } : {}) };
 }
 
 /** The element a kept slot is of, among `elements`: the one with its key, else the one it was saved from. */
@@ -128,26 +130,45 @@ export function templateIdFrom(name: string, taken: readonly string[]): string {
 }
 
 /**
- * Whose the name `name` is (width and case folded, as templateNamed finds one): one of the user's own — which a save
- * may write over; of several with that name the one that says of itself what the drawing does (`kept`), else the
- * first —, or one that cannot be written (konai-draw's, the folder's; by its name or its id, which finds it too).
+ * Whose the name `name` is (width and case folded, as templateNamed finds one). 'own': one of the user's own, which a
+ * save may write over — of several with that name the one the drawing is of (`keptId`), and with none such nobody's
+ * guess: 'unclear'. 'fixed': one that cannot be written (konai-draw's, the folder's; by its name or its id, which
+ * finds it too) — or one of the user's that is not seen for it (`all`: those that are; a folder's of the same id
+ * stands before it): written over, nothing that is seen would change.
  */
-export function nameTaken(name: string, own: readonly Template[], all: readonly Template[], kept: TemplateMeta | null = null): { by: 'own' | 'fixed'; template: Template } | null {
+export function nameTaken(name: string, own: readonly Template[], all: readonly Template[], keptId?: string): { by: 'own' | 'fixed' | 'unclear'; template: Template } | null {
   const w = fold(name.trim());
-  const said = (t: TemplateMeta): string => JSON.stringify([t.description, t.tags, t.slots.map((s) => [s.key, s.hint])]);
   const mine = own.filter((t) => fold(t.name) === w);
-  const same = mine.find((t) => kept && said(t) === said(kept)) ?? mine[0];
+  const same = mine.find((t) => t.id === keptId) ?? (mine.length === 1 ? mine[0] : undefined);
+  const over = same && all.find((t) => t.source !== 'user' && fold(t.id) === fold(same.id) && !all.some((o) => o.source === 'user' && o.id === same.id));
+  if (over) return { by: 'fixed', template: over };
   if (same) return { by: 'own', template: same };
+  if (mine.length) return { by: 'unclear', template: mine[0] };
   const fixed = all.find((t) => t.source !== 'user' && (fold(t.name) === w || fold(t.id) === w));
   return fixed ? { by: 'fixed', template: fixed } : null;
 }
 
-/** A name near `name` that no template has: a number after it ("手順" → "手順 2", "手順 2" → "手順 3"). */
-export function freeTemplateName(name: string, templates: readonly Template[]): string {
-  const taken = new Set(templates.flatMap((t) => [fold(t.name), fold(t.id)]));
+/** A name near `name` that is none of `taken` (names and ids): a number after it ("手順" → "手順 2", "手順 2" → "手順 3"). */
+export function freeTemplateName(name: string, taken: readonly string[]): string {
+  const folded = new Set(taken.map(fold));
   const m = /^(.*\S)\s+(\d{1,3})$/.exec(name.trim());
   const base = (m ? m[1] : name.trim()).slice(0, MAX_TEMPLATE_NAME - 5);
-  for (let n = m ? Number(m[2]) + 1 : 2; ; n++) if (!taken.has(fold(`${base} ${n}`))) return `${base} ${n}`;
+  for (let n = m ? Number(m[2]) + 1 : 2; ; n++) if (!folded.has(fold(`${base} ${n}`))) return `${base} ${n}`;
+}
+
+/**
+ * A file taken in as one of the user's templates: its id after the file's name (numbered when taken), its own name —
+ * a drawing that is no template is called by its id —, with a number when another has that name (`names`, `ids`: those
+ * there are). Null: it is no drawing, or an empty one.
+ */
+export function takenInTemplate(text: string, fileName: string, ids: readonly string[], names: readonly string[]): { id: string; name: string; was: string; text: string } | null {
+  const id = templateIdFrom(fileName, ids), t = readTemplate(text, id, 'user');
+  if (!t) return null;
+  const all = [...names, ...ids];
+  if (!all.some((n) => fold(n) === fold(t.name))) return { id, name: t.name, was: t.name, text };
+  const name = freeTemplateName(t.name, all), data: unknown = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+  const file = isRecord(data) ? data : {};
+  return { id, name, was: t.name, text: JSON.stringify({ ...file, template: { ...(isRecord(file.template) ? file.template : {}), name } }, null, 2) };
 }
 
 /** The kind a template's drawing was made with (its first), if any. */

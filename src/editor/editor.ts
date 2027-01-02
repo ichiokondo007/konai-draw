@@ -271,8 +271,10 @@ export interface EditorState {
   theme: string | null;
   /** The diagram kinds the drawing holds (kept in the file; see core/kinds.ts). */
   kinds: KindRecord[];
-  /** What the drawing says of itself as a template (kept in the file; see core/templates.ts): the 保存 window is filled with it. Null: nothing. */
+  /** What the drawing's file says of itself as a template, when it is one (kept in it; see core/templates.ts). */
   template: KeptTemplate | null;
+  /** The template the drawing was opened from or saved as (kept in the file, which is no template for that): the 保存 window is filled with it. */
+  templateMemo: KeptTemplate | null;
   /** How the person wants changes of the file shown (kept in the preferences; see core/liveSync.ts). */
   livePrefs: LivePrefs;
   /** Live sync (liveSync.ts): how the open drawing follows its file; null until it is installed. */
@@ -749,12 +751,15 @@ export interface Editor {
    */
   openTemplates(id?: string): void;
   openSaveTemplate(): void;
+  /** Another drawing comes into the window: the テンプレートに保存 window was about the one before, and is closed. */
+  closeSaveTemplate(): void;
   loadTemplates(): Promise<void>;
   templatesPane(say: (words: string, bad?: boolean) => void, again: () => void): Node[];
   /** files.ts: a PNG data URL of elements that are not the drawing's, on `paper` (null when there is nothing); a drawing's text opened as a new drawing. */
   /** `files`: the pictures of those elements, when they are not the open drawing's (another drawing's: they are not taken into this one). */
   pictureOf(elements: readonly DrawElement[], paper: string, maxSide: number, files?: Files): Promise<string | null>;
-  openText(text: string): Promise<boolean>;
+  /** `memo`: the template it is the text of, which the drawing remembers. */
+  openText(text: string, memo: KeptTemplate): Promise<boolean>;
   /** paper.ts: the 紙の色 window. */
   openPaper(): void;
   /** library.ts: the drawer reads its libraries again, when it is open. */
@@ -849,6 +854,7 @@ export function createEditor(): Editor {
     theme: null,
     kinds: [],
     template: null,
+    templateMemo: null,
     templates: [],
     live: null,
     livePrefs: { ...DEFAULT_LIVE_PREFS },
@@ -1112,7 +1118,7 @@ export function createEditor(): Editor {
   };
 
   /** The drawing's own settings as a file has them: background, view, and the diagram's direction when it has one. */
-  const appStateNow = () => ({ viewBackgroundColor: state.background, ...ownView(), ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}), ...(state.theme ? { theme: state.theme } : {}), ...(state.kinds.length ? { kinds: state.kinds } : {}), ...(state.template ? { template: state.template } : {}) });
+  const appStateNow = () => ({ viewBackgroundColor: state.background, ...ownView(), ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}), ...(state.theme ? { theme: state.theme } : {}), ...(state.kinds.length ? { kinds: state.kinds } : {}), ...(state.template ? { template: state.template } : {}), ...(state.templateMemo ? { templateMemo: state.templateMemo } : {}) });
 
   // ---------- the work the drawing is kept as (core/works.ts, main/works.ts) ----------
   // The drawing in the window is one work, with an id of its own; another drawing in the window is another work.
@@ -1670,7 +1676,7 @@ export function createEditor(): Editor {
     pictureOf: notInstalled('pictureOf'),
     openText: notInstalled('openText'),
     openTemplates: notInstalled('openTemplates'),
-    openSaveTemplate: notInstalled('openSaveTemplate'),
+    openSaveTemplate: notInstalled('openSaveTemplate'), closeSaveTemplate: () => undefined,
     loadTemplates: notInstalled('loadTemplates'),
     templatesPane: notInstalled('templatesPane'),
     idTags: notInstalled('idTags'),

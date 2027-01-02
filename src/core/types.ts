@@ -436,8 +436,10 @@ export interface AppState {
   theme?: string;
   /** The diagram kinds the drawing holds (a sequence diagram, an ER diagram…; see kinds.ts); left out when none. */
   kinds?: KindRecord[];
-  /** What the drawing says of itself as a template (see templates.ts): opened from one, or saved as one. In the file it is not in appState but beside it, where a template has it. */
+  /** What the file says of itself as a template (see templates.ts), when it is one: it stays in it. In the file it is not in appState but beside it. */
   template?: KeptTemplate;
+  /** Which template the drawing was opened from, or saved as, and what that one says of itself: the 保存 window is filled with it. Beside appState too, under a name of its own: the drawing is no template for that. */
+  templateMemo?: KeptTemplate;
 }
 /** The view transform: screen = (scene + scroll) * zoom. */
 export type View = Pick<AppState, 'zoom' | 'scrollX' | 'scrollY'>;
