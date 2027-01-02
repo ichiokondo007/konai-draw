@@ -6553,14 +6553,19 @@ module.exports = async (ctx) => {
     /** Written as the MCP server writes: a temporary file, then a rename over the drawing. */
     const writeOver = (target, text) => { fs.writeFileSync(`${target}.tmp`, text); fs.renameSync(`${target}.tmp`, target); };
     const onDisk = () => JSON.parse(fs.readFileSync(file, 'utf8'));
-    /** The file changed from outside by `change` (of its parsed content); resolves when the app has taken it in (or not, after `wait` ms), with the time it took. */
-    const outside = async (change, wait = 3000) => {
+    /**
+     * The file changed from outside by `change` (of its parsed content); resolves when the app has taken it in (or not, within three seconds), with the time it took.
+     * `held`: the person is busy and the change is to wait. It has arrived when it waits — how soon is up to the
+     * system (a second where the folder cannot be watched) — and is then given a while in which it must not come in.
+     */
+    const outside = async (change, held = false) => {
       const doc = onDisk();
       change(doc);
       const taken = await D('live.taken');
       const t0 = Date.now();
       writeOver(file, JSON.stringify(doc, null, 2));
-      while (Date.now() - t0 < wait && await D('live.taken') === taken) await sleep(15);
+      while (Date.now() - t0 < 3000 && await D('live.taken') === taken && !(held && await D('!!live.waiting'))) await sleep(15);
+      if (held) await sleep(400);
       return { ms: Date.now() - t0, took: await D('live.taken') !== taken };
     };
     const boxLike = (doc, k, key, dx, dy, label) => { const src = doc.elements.find((e) => e.key === k); doc.elements.push({ ...src, id: `${key}-id-0000000000`.slice(0, 16), key, x: src.x + dx, y: src.y + dy, labels: { center: label } }); };
@@ -6616,7 +6621,7 @@ module.exports = async (ctx) => {
     mouse('mouseDown', at[0], at[1]); await sleep(60);
     held(at[0] - 30, at[1] + 20); await sleep(60);
     held(at[0] - 60, at[1] + 40); await sleep(60);
-    const during = await outside((doc) => { doc.elements.find((e) => e.key === 'api').labels.center = 'Gateway'; }, 700);
+    const during = await outside((doc) => { doc.elements.find((e) => e.key === 'api').labels.center = 'Gateway'; }, true);
     check('live: while the person is dragging, a change of the file waits', !during.took && await D('!!live.waiting') && (await by('api')).labels.center === 'API');
     const midDrag = (await by('web')).x, modeNow = await D('d.state.tool + "/" + (window.__konaiDebug.action ? window.__konaiDebug.action.mode : "?")');
     const taken = await D('live.taken');
@@ -6937,8 +6942,11 @@ module.exports = async (ctx) => {
     const file = path.join(dir, 'feel.konai');
     const agentFile = path.join(profile, 'live-agent.json');
     const onDisk = () => JSON.parse(fs.readFileSync(file, 'utf8'));
-    /** The file changed as an agent's server changes it; resolves when the app has taken it in (or not, after `wait` ms). */
-    const agent = async (change, wait = 3000) => {
+    /**
+     * The file changed as an agent's server changes it; resolves when the app has taken it in (or not, within three
+     * seconds). `held`: the change is to wait — resolves a while after it has arrived and waits (see `outside` above).
+     */
+    const agent = async (change, held = false) => {
       const doc = typeof change === 'string' ? JSON.parse(change) : onDisk();
       if (typeof change !== 'string') change(doc);
       const text = JSON.stringify(doc, null, 2);
@@ -6946,15 +6954,15 @@ module.exports = async (ctx) => {
       const taken = await D('live.taken');
       fs.writeFileSync(`${file}.tmp`, text); fs.renameSync(`${file}.tmp`, file);
       const t0 = Date.now();
-      while (Date.now() - t0 < wait && await D('live.taken') === taken) await sleep(15);
-      await sleep(120);
+      while (Date.now() - t0 < 3000 && await D('live.taken') === taken && !(held && await D('!!live.waiting'))) await sleep(15);
+      await sleep(held ? 400 : 120);
       return await D('live.taken') !== taken;
     };
     /** The file's next state worked out by operations on what the file holds (as a server would), then written. */
-    const agentOps = async (ops, wait = 3000) => {
+    const agentOps = async (ops, held = false) => {
       const next = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(file, 'utf8'))}, ${JSON.stringify(ops)})`);
       if (!next) throw new Error('the agent\'s operations were refused');
-      return agent(next, wait);
+      return agent(next, held);
     };
     const boxLike = (doc, k, key, dx, dy, label) => { const src = doc.elements.find((e) => e.key === k); doc.elements.push({ ...src, id: `${key}-id-0000000000`.slice(0, 16), key, x: src.x + dx, y: src.y + dy, labels: { center: label } }); };
     // The tests' clock: what is shown at a time can be looked at, whatever the machine's pace.
@@ -6981,7 +6989,7 @@ module.exports = async (ctx) => {
     await clickAt(700, 620); await sleep(150);
     await js(`(() => { const t = document.getElementById('text-editor'); t.value = '書きかけ'; t.dispatchEvent(new Event('input')); })()`); await sleep(200);
     await clock(1000);
-    const waiting = await agent((doc) => { doc.elements.find((e) => e.key === 'web').labels.center = '画面'; }, 600);
+    const waiting = await agent((doc) => { doc.elements.find((e) => e.key === 'web').labels.center = '画面'; }, true);
     check('polish: while the person types, a change waits, and nothing is said at first', !waiting && await D('!!live.waiting') && (await noticeNow()) === '' && (await by('web')).labels.center === 'Web');
     // (The page looks at its clock a few times a second: what it says then is waited for.)
     await clock(2600);
@@ -7043,7 +7051,7 @@ module.exports = async (ctx) => {
     // (The text box opens a moment after the click, in a task of its own: typed into before that, the letter went nowhere.)
     await until('the text box to open', `(() => { const t = document.getElementById('text-editor'); return !t.hidden && document.activeElement === t && !t.classList.contains('standby'); })()`);
     await js(`(() => { const t = document.getElementById('text-editor'); t.value = 'x'; t.dispatchEvent(new Event('input')); })()`);
-    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'w1', label: '待った' }], edges: [{ from: 'm2', to: 'w1' }] }], 500);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'w1', label: '待った' }], edges: [{ from: 'm2', to: 'w1' }] }], true);
     await key('Escape');
     await soon('polish: a change that waited for the person comes in at once, without show', async () => !!(await by('w1')) && await D('live.motion') === null && await D('live.last.waited') === true, async () => JSON.stringify([!!(await by('w1')), await D('JSON.stringify(live.motion)'), await D('JSON.stringify(live.last)'), await D('!!live.waiting'), await D('!!d.state.live.waiting')]));
     await key('v');
