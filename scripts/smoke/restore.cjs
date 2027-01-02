@@ -6196,6 +6196,7 @@ module.exports = async (ctx) => {
     check('a diagram copied and pasted is another diagram', (await S('s.kinds')).map((k) => k.key).join() === 'sequence,mindmap,sequence-2,sequence-3' && (await els()).filter((e) => e.key === 'Web-3').length === 1, JSON.stringify((await S('s.kinds')).map((k) => k.key)));
     await key('z', ['control']); await sleep(300);
     check('and undo takes the copy back with what the drawing remembers of it', (await S('s.kinds')).length === 3);
+    // (The name of a row that leads to a table is that table's heading too: it follows.)
     // Opened and given back as it is: what the text cannot say stays, and what will not stay is said first.
     const sampled = async (kind) => { await menuCmd('new'); await click('#more-button'); await sleep(250); await click('#more-menu [data-item="kinds"]'); await sleep(400); await click(`#kind-tabs [data-kind="${kind}"]`); await sleep(250); await click('#kind-run'); await sleep(700); };
     const looks = async () => JSON.stringify((await els()).map(({ id, text, label, labels, cells, fontSize, strokeColor, backgroundColor, strokeStyle }) => ({ id, text, label, labels, cells, fontSize, strokeColor, backgroundColor, strokeStyle })).sort((a, b) => (a.id < b.id ? -1 : 1)));
@@ -6215,12 +6216,12 @@ module.exports = async (ctx) => {
       check(`${kind}: changed by hand where the text says nothing, then opened and made again as it is: nothing but places changes`, ok && offered === '作り直す' && note === '' && await js(`document.getElementById('kind-window').hidden`) && await looks() === was, `${note} | ${was.length} | ${await said()}`);
     }
     await sampled('json');
-    const twice = await changed([{ op: 'update', id: 'json', set: { cells: [{ row: 2, col: 0, text: 'items' }] } }]), before2 = await looks();
+    const twice = await changed([{ op: 'update', id: 'json', set: { cells: [{ row: 2, col: 0, text: 'items' }] } }]), before2 = await looks(), sub = (await by('json.customer')).id;
     await reopen('json');
     const note2 = await said();
     await shot('2-kind-json-twice.png');
     await click('#kind-run'); await sleep(600);
-    check('json: two rows of one name are said when the window opens, and making it again loses neither', twice && note2.includes('「items」が同じ表に 2 つあります') && await looks() === before2, note2);
+    check('json: two rows of one name are said when the window opens, and making it again loses neither', twice && note2.includes('「items」が同じ表に 2 つあります') && (await els()).length === JSON.parse(before2).length && (await by('json')).cells.map((r) => r[0].text).join() === '注文,id,items,items,tags' && (await els()).some((e) => e.id === sub && e.cells[1][1].text === '"佐藤"'), note2);
     // The kinds of the examples: each made from its sample with no warning; a wireframe written line by line and shown again as written.
     for (const [kind, made] of [['fishbone', 'fishbone.effect'], ['json', 'json'], ['manual', 'manual.title']]) {
       await menuCmd('new');
@@ -6539,6 +6540,8 @@ module.exports = async (ctx) => {
       await more('saveTemplate'); await setValue('#template-name', '枝'); await saveIt(); await closed();
       await menuCmd('new');
       await more('templates'); await click('#template-list [data-template="枝"]'); await sleep(200); await click('#template-run'); await sleep(600);
+      // (The window opens on the diagram that is chosen.)
+      await js(`(() => { const d = window.__konaiDebug; d.select([d.state.elements.find((e) => e.key === 'mindmap').id]); })()`);
       await more('kinds');
       const told = await js(`document.getElementById('kind-text').value`);
       check('save: a drawing of a kind with all of it chosen is saved with its kind: placed, it can be written again', stored('枝')?.appState.kinds?.[0]?.kind === 'mindmap' && told.includes('主題') && told.includes('費用'), told);
