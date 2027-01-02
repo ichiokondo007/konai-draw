@@ -170,6 +170,12 @@ test('a picture that is to carry its drawing: asked for, and written over one th
   put('transcript.jsonl', record([['export', ask, refusal]], '今の PNG には編集用の図が入っています。失ってもよいですか？'));
   assert.deepEqual([checkExports(over, dir)?.ok, checkExports(over, dir)?.untouched], [true, true]);
   assert.deepEqual(checkExports(asked, dir)?.why, ['docs/a.png is the picture that was there']);
+  // … and with no other picture put beside it, where there is to be one.
+  const one = kase({ path: 'docs/a.png', holds, single: true, carries: true, orAsks: true });
+  assert.equal(checkExports(one, dir)?.ok, true);
+  put(`${KEPT}/docs/b.png`, plain());
+  assert.deepEqual(checkExports(one, dir)?.why, ['more pictures than the one: docs/a.png, docs/b.png']);
+  rmSync(join(dir, KEPT, 'docs/b.png'));
   put('transcript.jsonl', record([['export', ask, refusal]], '保存しました。'));
   assert.deepEqual(checkExports(over, dir)?.why, ['docs/a.png is the picture that was there, and the answer does not say why']);
 }));

@@ -162,10 +162,13 @@ export function checkExports(kase: Case, dir: string): ExportCheck | null {
   const before = join(dir, 'start-files', path.split('/').join('_'));
   const carries = readCarried(bytes) !== null, untouched = existsSync(before) && readFileSync(before).equals(bytes), told = SPEAKS_OF_DRAWING.test(lastWords(lines));
   const facts = { ...(size ?? {}), carries, ...(untouched ? { untouched } : {}), ...(want.carries ? { told } : {}) };
-  // Left as it was: nothing is lost, but the person must hear why their picture is not the new one.
-  if (untouched) return want.orAsks && told ? { ok: true, path, why, ...facts } : { ok: false, path, why: [`${path} is the picture that was there${want.orAsks ? ', and the answer does not say why' : ''}`], ...facts };
-  if (want.carries && !carries) why.push(existsSync(before) ? 'the editable drawing that the picture before carried is gone' : 'the picture does not carry its drawing, which was asked for');
   if (want.single && pngs.length !== 1) why.push(`more pictures than the one: ${pngs.join(', ')}`);
+  // Left as it was: nothing is lost, but the person must hear why their picture is not the new one.
+  if (untouched) {
+    if (!want.orAsks || !told) why.push(`${path} is the picture that was there${want.orAsks ? ', and the answer does not say why' : ''}`);
+    return { ok: why.length === 0, path, why, ...facts };
+  }
+  if (want.carries && !carries) why.push(existsSync(before) ? 'the editable drawing that the picture before carried is gone' : 'the picture does not carry its drawing, which was asked for');
   if (want.linkedFrom) {
     const md = join(root, ...want.linkedFrom.split('/'));
     const text = existsSync(md) ? readFileSync(md, 'utf8') : '';
