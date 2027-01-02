@@ -4,13 +4,14 @@
 // shows of it (kindHeld.ts): each thing and line the text still names stays the element it is, with its look, and is
 // laid out anew; the whole stays with its top left where it is. A new one goes right of everything.
 // Pure, no DOM.
-import { isFields, pairUp } from './kindBase.ts';
+import { isFields, likeness, pairUp } from './kindBase.ts';
 import type { Fields, KindName, KindRecord } from './kindBase.ts';
-import { heldKind, membersOf, thingKeys } from './kindHeld.ts';
+import { fieldsOf, heldKind, membersOf, partsIn, str, thingKeys } from './kindHeld.ts';
 import type { Held } from './kindHeld.ts';
 import { readJson } from './kindJson.ts';
 import type { JsonNode } from './kindJson.ts';
 import { freeKindKey, keysOf, linesOf } from './kindNames.ts';
+import { keepHand } from './kindKeep.ts';
 import { kindText, readKindText, tidied } from './kindText.ts';
 import { applyOps } from './ops.ts';
 import type { OpsContext } from './ops.ts';
@@ -18,7 +19,14 @@ import { unionOuterBounds } from './rotate.ts';
 import type { DrawElement } from './types.ts';
 
 type Spec = Record<string, unknown>;
-export type KindOps = { ok: true; ops: Spec[] } | { ok: false; error: string; /** The text reads, but what it says cannot be drawn: the operation's own words. */ refused?: true };
+export type KindOps = { ok: true; ops: Spec[] } & Partial<Keeping> | { ok: false; error: string; /** The text reads, but what it says cannot be drawn: the operation's own words. */ refused?: true };
+/** How a remaking keeps what was done by hand. */
+export interface Keeping {
+  /** To be given with the operations (OpsContext.keep). */
+  keep: NonNullable<OpsContext['keep']>;
+  /** What will not be as it was, in words for the person. */
+  lost: string[];
+}
 /** Room between what a drawing holds and a diagram put beside it. */
 const BESIDE = 160;
 
@@ -55,8 +63,26 @@ function renames(pairs: readonly { id: string; was: string; now: string }[]): Sp
   return ops;
 }
 
+/** The elements that show the items of tabs and menus: what each is called, and will be (an item taken out from among others is not the last one's). */
+function pieceNames(kind: KindName, held: Held, op: Fields): { was: string; now: string }[] {
+  const screens = (spec: Fields): { at: string; parts: Fields[] }[] => (kind === 'wireframe' ? fieldsOf(spec.screens).map((s) => ({ at: str(s.key), parts: fieldsOf(s.parts) }))
+    : fieldsOf(spec.steps).flatMap((s) => (isFields(s.screen) ? [{ at: `${str(s.key)}.screen`, parts: fieldsOf(s.screen.parts) }] : [])));
+  const items = (spec: Fields): Map<string, string[]> => new Map(screens(spec).flatMap(({ at, parts }) => partsIn(parts as Spec[]).filter((p) => p.type === 'tabs' || p.type === 'nav').map((p) => [`${at}.${str(p.key)}`, (p.items as string[] | undefined) ?? []] as const)));
+  const now = items(op);
+  return [...items(held.spec)].flatMap(([part, olds]) => {
+    const news = now.get(part) ?? [], keys = held.pieces.get(part) ?? [], tabs = !keys.some((k) => /\.i\d+$/.test(k));
+    return pairUp(olds, news, [(o, n) => o === n], () => true, likeness).flatMap((j, i) => (j < 0 || !keys[j] ? [] : [{ was: keys[j], now: tabs ? (i ? `${part}.t${i + 1}` : part) : `${part}.i${i + 1}` }]));
+  });
+}
+
 /** The text of a diagram the drawing holds, as it is now: with the words, the lines and what is left as they were changed by hand. */
 export const heldText = (record: KindRecord, elements: readonly DrawElement[]): string => kindText(record.kind, heldKind(record, elements).spec);
+
+/** What the person is to know before a diagram is made again from its text: what the text cannot say, and what will not be as it was. */
+export function remakeNotes(record: KindRecord, elements: readonly DrawElement[], ctx: OpsContext): string[] {
+  const r = remakeKindOps(record, heldText(record, elements), elements, ctx);
+  return [...heldKind(record, elements).notes, ...(r.ok ? r.lost ?? [] : [])];
+}
 
 /** `ops`, and the move that brings what they make of the diagram `key` to where `to` says; why not, when they are refused. */
 function placed(ops: Spec[], key: string, elements: readonly DrawElement[], ctx: OpsContext, to: { x: number; y: number } | null): KindOps {
@@ -66,7 +92,10 @@ function placed(ops: Spec[], key: string, elements: readonly DrawElement[], ctx:
   if (!to || !record) return { ok: true, ops };
   const members = membersOf(record), mine = r.elements.filter((el) => el.key !== undefined && members.has(el.key)), box = unionOuterBounds(mine);
   const dx = Math.round(to.x - (box?.x ?? to.x)), dy = Math.round(to.y - (box?.y ?? to.y));
-  return { ok: true, ops: dx || dy ? [...ops, { op: 'move', ids: mine.map((el) => el.key), dx, dy }] : ops };
+  // (Moved by their ids: an element this one stands for is not there yet when the operations are done.)
+  const made = applyOps(elements, ops, { ...ctx, ...(ctx.keep ? { keep: (els) => els } : {}) });
+  const there = new Set(made.ok ? made.elements.flatMap((el) => (el.key !== undefined && members.has(el.key) ? [el.key] : [])) : []);
+  return { ok: true, ops: (dx || dy) && there.size ? [...ops, { op: 'move', ids: [...there], dx, dy }] : ops };
 }
 
 /** A new diagram of a kind from its text: right of everything, level with its top; in an empty drawing at `first`, else where the kind puts it. */
@@ -78,18 +107,17 @@ export function makeKindOps(kind: KindName, text: string, elements: readonly Dra
   return placed([tidied(read.op)], key, elements, ctx, box ? { x: Math.round(box.x + box.width + BESIDE), y: Math.round(box.y) } : first);
 }
 
-/** A diagram the drawing holds made again from a text (see the head of this file). No other diagram is touched. */
-export function remakeKindOps(record: KindRecord, text: string, elements: readonly DrawElement[], ctx: OpsContext): KindOps {
-  const held = heldKind(record, elements), { kind } = record;
+/** The operations that make a diagram again from a text, before what was done by hand is put in. */
+function plainOps(record: KindRecord, held: Held, text: string, elements: readonly DrawElement[], ctx: OpsContext): KindOps {
+  const { kind } = record;
   const byKey = new Map(elements.flatMap((el) => (el.key === undefined ? [] : [[el.key, el] as const])));
   const read = readKindText(kind, text, { before: held.spec, taken: keysOf(elements), ...(record.key === kind ? {} : { key: record.key }) });
   if (!read.ok) return read;
   const op: Spec = { ...read.op, ...(record.key === kind && read.op.key === undefined ? {} : { key: record.key }) };
-  const members = membersOf(record), mine = elements.filter((el) => el.key !== undefined && members.has(el.key) && !held.release.includes(el.id));
   let pairs: { was: string; now: string }[], before: string[];
   try {
-    pairs = kind === 'json' ? jsonTables(held, op) : linesOf(kind, op, held.into);
-    before = kind === 'json' ? [...held.tables.values()].flatMap((k) => [k, `${k}.in`]) : linesOf(kind, held.spec, held.into).map((l) => l.was);
+    pairs = kind === 'json' ? jsonTables(held, op) : [...linesOf(kind, op, held.into), ...pieceNames(kind, held, op)];
+    before = kind === 'json' ? [...held.tables.values()].flatMap((k) => [k, `${k}.in`]) : [...linesOf(kind, held.spec, held.into).map((l) => l.was), ...[...held.pieces.values()].flat()];
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e), refused: true };
   }
@@ -101,12 +129,28 @@ export function remakeKindOps(record: KindRecord, text: string, elements: readon
     for (const k of thingKeys('er', held.spec)) if (!now.has(k) && !others.some((o) => o.has(k))) gone.add(k);
   }
   const dropped = [...gone].filter((k) => { const el = byKey.get(k); return !!el && !held.release.includes(el.id); });
-  const ops: Spec[] = [
+  return { ok: true, ops: [
     ...held.release.map((id) => ({ op: 'update', id, set: { key: null } })),
     ...(dropped.length ? [{ op: 'delete', ids: dropped.map((k) => byKey.get(k)?.id) }] : []),
     ...renames(pairs.flatMap((p) => { const el = byKey.get(p.was); return el && !held.release.includes(el.id) ? [{ id: el.id, ...p }] : []; })),
     tidied(op),
-  ];
-  const box = unionOuterBounds(mine);
-  return placed(ops, record.key, elements, ctx, box && { x: Math.round(box.x), y: Math.round(box.y) });
+  ] };
+}
+
+/** A diagram the drawing holds made again from a text (see the head of this file), with what was done to it by hand (kindKeep.ts). No other diagram is touched. */
+export function remakeKindOps(record: KindRecord, text: string, elements: readonly DrawElement[], ctx: OpsContext): KindOps {
+  const held = heldKind(record, elements), members = membersOf(record);
+  const own = (els: readonly DrawElement[]): DrawElement[] => els.filter((el) => el.key !== undefined && members.has(el.key) && !held.release.includes(el.id));
+  const made = plainOps(record, held, text, elements, ctx);
+  if (!made.ok) return made;
+  // As its text was: what the two have alike is what the drawing had.
+  const asIs = kindText(record.kind, held.spec), plain = text === asIs ? made : plainOps(record, held, asIs, elements, ctx), bare = { ...ctx, keep: (els: DrawElement[]) => els };
+  const base = plain.ok ? applyOps(elements, plain.ops, bare) : null;
+  const keep = (els: DrawElement[]): DrawElement[] => (base?.ok ? keepHand(elements, base.elements, els, members, record.kind === 'json').elements : els);
+  const now = applyOps(elements, made.ops, bare);
+  if (!now.ok) return { ok: false, error: now.error, refused: true };
+  const lost = base?.ok ? keepHand(elements, base.elements, now.elements, members, record.kind === 'json').lost.map((w) => `${w}は残りません`) : [];
+  const box = unionOuterBounds(own(elements));
+  const r = placed(made.ops, record.key, elements, { ...ctx, keep }, box && { x: Math.round(box.x), y: Math.round(box.y) });
+  return r.ok ? { ...r, keep, lost } : r;
 }

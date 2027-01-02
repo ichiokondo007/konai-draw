@@ -62,6 +62,8 @@ export interface KindHost extends DiagramHost {
   measure(text: string, size: number): number;
   /** The drawing's theme's colours for telling things apart (palette colour names); none: an empty list. */
   colors: readonly string[];
+  /** The diagram is made again from its text: words standing by themselves keep the size and the line breaks they have. */
+  byHand?: boolean;
 }
 
 export type Fields = Readonly<Record<string, unknown>>;
@@ -152,9 +154,15 @@ export function putBox(host: KindHost, key: string, path: string, box: { x: numb
   host.run({ op: 'create', element: { type, key, ...place, ...(labels ? { labels } : {}), ...(box.labelSize === undefined ? {} : { labelSize: box.labelSize }), ...(box.cornerRadius === undefined ? {} : { cornerRadius: box.cornerRadius }), ...(box.style === undefined ? {} : { style: box.style }) } }, path);
 }
 
+/** The size words called `key` are laid out at: what a person gave them where that stays (KindHost.byHand), else `size`. */
+export function sizeOf(host: KindHost, key: string | null, size: number): number {
+  const was = host.byHand && key ? host.keyed(key) : undefined;
+  return was?.type === 'text' ? was.fontSize : size;
+}
 /** Words standing by themselves, called `key`, their top left at x, y: made, or brought to this place and wording. Returns their size. */
-export function putText(host: KindHost, key: string, path: string, t: { x: number; y: number; text: string; fontSize?: number; style?: unknown }): { width: number; height: number } {
-  const was = host.keyed(key);
+export function putText(host: KindHost, key: string, path: string, given: { x: number; y: number; text: string; fontSize?: number; style?: unknown }): { width: number; height: number } {
+  const was = host.keyed(key), solid = (s: string): string => s.replace(/\s+/g, '');
+  const t = host.byHand && was?.type === 'text' ? { ...given, fontSize: was.fontSize, ...(solid(was.text) === solid(given.text) ? { text: was.text } : {}) } : given;
   if (was && was.type === 'text') {
     if (was.text !== t.text || (t.fontSize !== undefined && was.fontSize !== t.fontSize)) host.run({ op: 'update', id: key, set: { text: t.text, ...(t.fontSize === undefined ? {} : { fontSize: t.fontSize }) } }, path);
     placeAt(host, key, t.x, t.y, path);
@@ -166,17 +174,31 @@ export function putText(host: KindHost, key: string, path: string, t: { x: numbe
   return { width: now?.width ?? 0, height: now?.height ?? 0 };
 }
 
+/** How alike two wordings are, 0 to 1: the letters they have in common, in their order. */
+export function likeness(a: string, b: string): number {
+  const p = [...a.replace(/\s+/g, '')].slice(0, 200), q = [...b.replace(/\s+/g, '')].slice(0, 200);
+  if (!p.length || !q.length) return p.length === q.length ? 1 : 0;
+  let row = q.map(() => 0);
+  for (const c of p) { let up = 0, left = 0; row = row.map((was, j) => { const now = c === q[j] ? up + 1 : Math.max(was, left); up = was; left = now; return now; }); }
+  return (2 * (row.at(-1) ?? 0)) / (p.length + q.length);
+}
+
 /**
  * Which of `olds` each of `news` is (its place there, or -1): one that is the same by `same` (the surest way first),
- * else the one that stood where it stands now — between the same neighbours — and is gone: written anew.
+ * else the one that stood where it stands now — between the same neighbours — and is gone: written anew. `near`: how
+ * alike two are (0..1): with more new ones than were there, the one most like it is it.
  */
-export function pairUp<O, N>(olds: readonly O[], news: readonly N[], same: readonly ((o: O, n: N) => boolean)[], mayBe: (o: O, n: N) => boolean = () => true): number[] {
+export function pairUp<O, N>(olds: readonly O[], news: readonly N[], same: readonly ((o: O, n: N) => boolean)[], mayBe: (o: O, n: N) => boolean = () => true, near?: (o: O, n: N) => number): number[] {
   const out: number[] = news.map(() => -1), used = new Set<number>();
   for (const is of same) news.forEach((n, i) => {
     if (out[i] >= 0) return;
     const at = olds.findIndex((o, j) => !used.has(j) && is(o, n));
     if (at >= 0) { out[i] = at; used.add(at); }
   });
+  if (near) {
+    const close = news.flatMap((n, i) => (out[i] >= 0 ? [] : olds.flatMap((o, j) => { const by = used.has(j) || !mayBe(o, n) ? 0 : near(o, n); return by >= 0.5 ? [{ i, j, by }] : []; }))).sort((a, b) => b.by - a.by);
+    for (const { i, j } of close) if (out[i] < 0 && !used.has(j)) { out[i] = j; used.add(j); }
+  }
   const take = (i: number, j: number): void => {
     if (out[i] < 0 && j >= 0 && j < olds.length && !used.has(j) && mayBe(olds[j], news[i])) { out[i] = j; used.add(j); }
   };

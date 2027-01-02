@@ -7,7 +7,7 @@ import { plainReason } from '../core/kindBase.ts';
 import { KIND_NAMES } from '../core/kinds.ts';
 import type { KindName, KindRecord } from '../core/kinds.ts';
 import { kindOf, livingKinds } from '../core/kindHeld.ts';
-import { heldText, makeKindOps, remakeKindOps } from '../core/kindRemake.ts';
+import { heldText, makeKindOps, remakeKindOps, remakeNotes } from '../core/kindRemake.ts';
 import { KIND_TEXTS } from '../core/kindText.ts';
 import { toScene } from '../core/view.ts';
 import { $ } from './editor.ts';
@@ -30,7 +30,10 @@ export function installKindWindow(editor: Editor): void {
   let record: KindRecord | null = null;
   /** What was typed for each kind while the window was open, so that switching kinds loses nothing. */
   const typed = new Map<KindName, string>();
+  /** What was said will not be as it was: said once, then the diagram is made again all the same. */
+  const told = new Set<string>();
 
+  const few = (notes: readonly string[]): string => `${notes.slice(0, 4).join('。')}${notes.length > 4 ? `。ほか ${notes.length - 4} 件` : ''}`;
   const say = (words: string) => {
     message.textContent = words;
     message.hidden = words === '';
@@ -74,7 +77,10 @@ export function installKindWindow(editor: Editor): void {
     // Opened on the diagram named, or the one that is chosen in the drawing; else for a new one.
     record = chosen ?? kindOf(editor.selected(), state.elements, state.kinds);
     kind = record?.kind ?? kind;
-    say('');
+    told.clear();
+    const notes = record ? remakeNotes(record, state.elements, editor.opsContext()) : [];
+    for (const n of notes) told.add(n);
+    say(few(notes));
     show();
     root.hidden = false;
     backdrop.hidden = false;
@@ -102,7 +108,12 @@ export function installKindWindow(editor: Editor): void {
     const first = !state.elements.length, [x, y] = toScene(state.view, MARGIN, MARGIN).map(Math.round);
     const read = again ? remakeKindOps(again, written, state.elements, editor.opsContext()) : makeKindOps(kind, written, state.elements, editor.opsContext(), { x, y });
     if (!read.ok) return say(read.refused ? `作れませんでした: ${plainReason(read.error)}` : read.error);
-    const r = editor.applyOps(read.ops);
+    const more = (read.lost ?? []).filter((n) => !told.has(n));
+    if (more.length) {
+      for (const n of more) told.add(n);
+      return say(`${few(more)}。このままでよければ、もう一度「作り直す」を押してください`);
+    }
+    const r = editor.applyOps(read.ops, read.keep ? { keep: read.keep } : {});
     if (!r.ok) return say(`作れませんでした: ${plainReason(r.error)}`);
     close();
     if (first) editor.fitToScene(true);

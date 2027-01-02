@@ -3,7 +3,7 @@
 // Pure, no DOM. The writing is konai-draw's own: one message, table, chain of steps or node a line.
 // A text read beside what the drawing holds is that diagram written anew: each thing of it is found again (by its
 // words, else by where it stands) and keeps its key, so that the same elements are changed and keep their look.
-import { KindError, isFields, pairUp, splitEnd } from './kindBase.ts';
+import { KindError, isFields, likeness, pairUp, splitEnd } from './kindBase.ts';
 import type { Fields } from './kindBase.ts';
 import { fieldsOf as list, partsIn, str, told } from './kindHeld.ts';
 import { relationKind } from './kinds.ts';
@@ -27,11 +27,18 @@ export const KIND_TEXTS: Readonly<Record<KindName, { label: string; how: string;
 
 /** Letters that part the writing, and the look-alikes they are shown as inside words (each its own, so that it comes back as it was). */
 const LOOKALIKES: Readonly<Record<string, string>> = {
-  '\n': '⏎', ':': '∶', '：': '︓', '>': '›', '→': '⟶', ',': '‚', '、': '︑', '，': '︐', '|': '∣', '｜': '￨', '/': '∕', '／': '⧸', '*': '∗', '[': '⁅', ']': '⁆', '(': '❨', ')': '❩', '（': '⦅', '）': '⦆', '.': '․', '-': '‐', ' ': '␣', '　': '␣␣', '#': '＃',
+  '\n': '⏎', ':': '∶', '：': '︓', '>': '›', '→': '⟶', ',': '‚', '、': '︑', '，': '︐', '|': '∣', '｜': '￨', '/': '∕', '／': '⧸', '*': '∗', '[': '⁅', ']': '⁆', '(': '❨', ')': '❩', '（': '⦅', '）': '⦆', '.': '․', '-': '‐', ' ': '␣', '　': '␢', '\t': '⇥', '\u00a0': '⍽',
 };
-const BACK: readonly (readonly [string, string])[] = Object.entries(LOOKALIKES).map(([a, b]) => [b, a] as const).sort((a, b) => b[0].length - a[0].length);
-const mask = (words: string, letters: string): string => [...words].map((c) => (c === '\n' || letters.includes(c) ? LOOKALIKES[c] ?? c : c)).join('');
-const unmask = (words: string): string => BACK.reduce((w, [shown, was]) => w.replaceAll(shown, was), words);
+const BACK: ReadonlyMap<string, string> = new Map(Object.entries(LOOKALIKES).map(([a, b]) => [b, a]));
+/** Before a letter of the words themselves that the writing has a use for (a look-alike a person wrote). */
+const ITSELF = '⦙';
+/** Words as they stand in a text: `letters` and line breaks as look-alikes, spaces at either end too (they would be lost, or read as how far in the line is). */
+function mask(words: string, letters: string): string {
+  const all = [...words], first = all.findIndex((c) => c.trim() !== ''), last = all.findLastIndex((c) => c.trim() !== '');
+  const shown = all.map((c, i) => (c === '\n' || letters.includes(c) || first < 0 || i < first || i > last ? LOOKALIKES[c] ?? c : BACK.has(c) || c === ITSELF || c === '⟨' ? ITSELF + c : c)).join('');
+  return letters.includes('→') ? shown.replaceAll('->', '-›') : shown;
+}
+const unmask = (words: string): string => words.replace(new RegExp(`${ITSELF}([\\s\\S])|[${[...BACK.keys()].join('')}]`, 'g'), (c, own?: string) => own ?? BACK.get(c) ?? c);
 const COMMAS = ',、，', COLONS = ':：', ARROWS = '>→', BARS = '|｜';
 /** A name as it stands in a text: two things of one name are told apart by a number after it. */
 function shownNames(things: readonly Fields[], field: string, letters: string): Map<string, string> {
@@ -45,8 +52,8 @@ function shownNames(things: readonly Fields[], field: string, letters: string): 
   }
   return out;
 }
-const named = (shown: string): string => unmask(shown.replace(/⟨\d+⟩$/, ''));
-const NAME_LETTERS: Readonly<Partial<Record<KindName, string>>> = { sequence: ARROWS + COLONS + COMMAS, er: `${ARROWS}${COLONS}.[]`, swimlane: ARROWS + COLONS, wireframe: '()（）' };
+const named = (shown: string): string => unmask(shown.replace(/(?<!⦙)⟨\d+⟩$/, ''));
+const NAME_LETTERS: Readonly<Partial<Record<KindName, string>>> = { sequence: ARROWS + COLONS + COMMAS, er: `${ARROWS}${COLONS}.[]`, swimlane: ARROWS + COLONS, wireframe: '()（）[]|｜→' };
 /** A line that would be read as something else for how it begins has a \ before it. */
 const guarded = (line: string, like: RegExp): string => (like.test(line) || line.startsWith('\\') ? `\\${line}` : line);
 const unguarded = (line: string): string => (line.startsWith('\\') ? line.slice(1) : line);
@@ -87,10 +94,10 @@ function readPartLine(line: string): { part: Spec | null; led: Led[] } {
 /** A part as its line (see readPartLine); `led`: where arrows lead from it. */
 function partLine(p: unknown, led: readonly Led[] = []): string {
   const part = typeof p === 'string' ? { type: 'text', label: p } : isFields(p) ? p : {};
-  const type = str(part.type) || 'text', label = mask(str(part.label ?? part.text ?? part.title), `${BARS}→`).replaceAll('->', '-›');
+  const type = str(part.type) || 'text', words = str(part.label ?? part.text ?? part.title), label = words.trim() === '' ? '' : mask(words, `${BARS}→`);
   const name = (t: string): string => PART_WORDS.find(([, made]) => made === t)?.[0][0] ?? t;
-  const own = label ? `(${mask(label, '()（）')})` : '';
-  const cell = (x: unknown): string => { const w = mask(typeof x === 'string' ? x : isFields(x) ? str(x.label) : String(x), `${COMMAS}${BARS}→`).replaceAll('->', '-›'); return type === 'table' && /(^|\s)[/／](\s|$)/.test(w) ? mask(w, '/／') : w; };
+  const own = label ? `(${mask(words, `${BARS}→()（）`)})` : '';
+  const cell = (x: unknown): string => { const w = typeof x === 'string' ? x : isFields(x) ? str(x.label) : String(x); return w.trim() === '' ? '' : mask(w, `${COMMAS}${BARS}→${type === 'table' && /(^|\s)[/／](\s|$)/.test(w) ? '/／' : ''}`); };
   const items = (v: unknown): string => (Array.isArray(v) ? v.map(cell).join(', ') : '');
   const row = (v: unknown): string => items(v).trim() || ',';
   const isPlain = type === 'text' && !/^[^:：]+[:：]/.test(label) && label.trim() !== '' && !/^[#\\]/.test(label) && !PART_WORDS.some(([names]) => names.includes(label.trim().toLowerCase()));
@@ -98,7 +105,7 @@ function partLine(p: unknown, led: readonly Led[] = []): string {
     : type === 'list' || type === 'tabs' || type === 'nav' ? `${name(type)}${own}: ${items(part.items)}`
     : type === 'table' ? `${name(type)}${own}: ${[part.columns ?? [], ...(Array.isArray(part.rows) ? part.rows : [])].map(row).join(' / ')}`
     : type === 'divider' || type === 'space' ? name(type) : isPlain ? label : `${name(type)}: ${label}`;
-  return [line, ...led.map((l) => `->${l.says ? `[${mask(l.says, `[]${BARS}→`).replaceAll('->', '-›')}]` : ''} ${l.to}`)].filter(Boolean).join(' ');
+  return [line, ...led.map((l) => `->${l.says ? `[${mask(l.says, `[]${BARS}→`)}]` : ''} ${l.to}`)].filter(Boolean).join(' ');
 }
 
 /** What a part's line does not say (a placeholder, a value, whether it is checked, its height, its key…). */
@@ -113,7 +120,8 @@ function carryParts(parts: readonly Spec[], before: readonly Fields[]): void {
   const flat = (of: readonly Fields[]): Spec[] => partsIn(of as Spec[]).filter((p) => p.type !== 'row' && p.type !== 'space');
   const olds = flat(before), news = flat(parts);
   const face = (p: Fields): string => JSON.stringify([p.type, str(p.label).trim(), p.items ?? '', p.columns ?? '', p.rows ?? '', p.primary === true]);
-  const from = pairUp(olds, news, [(o, n) => face(o) === face(n), (o, n) => o.type === n.type && alike(o.label, n.label)], (o, n) => o.type === n.type);
+  const says = (p: Fields): string => [str(p.label), ...[p.items, p.columns].flatMap((v) => (Array.isArray(v) ? v.map(String) : []))].join(' ');
+  const from = pairUp(olds, news, [(o, n) => face(o) === face(n), (o, n) => o.type === n.type && alike(o.label, n.label)], (o, n) => o.type === n.type, (o, n) => likeness(says(o), says(n)));
   const used = new Set<string>();
   news.forEach((n, i) => {
     const o = olds[from[i]];
@@ -178,12 +186,14 @@ function carryTree(root: Spec, before: Fields, kids: string, keys: Keys, name: s
   const all = (v: Fields, depth = 0): Fields[] => [v, ...(depth < deepest ? under(v).flatMap((c) => all(c, depth + 1)) : [])];
   const news = all(root), olds = all(before);
   const join = (n: Fields, o: Fields): void => { was.set(n, o); used.add(o); };
+  /** How many of what hangs under two nodes is called alike (0..1). */
+  const family = (a: Fields, b: Fields): number => { const p = under(a).map((c) => c.label), q = under(b).map((c) => c.label); return p.length && q.length ? (2 * p.filter((l) => q.includes(l)).length) / (p.length + q.length) : 0; };
   const inPlace = (gaps: boolean): boolean => {
     for (const p of news) {
       const o = was.get(p), mine = under(p).filter((c) => news.includes(c));
       if (!o || mine.every((c) => was.has(c))) continue;
       const old = under(o).filter((c) => olds.includes(c));
-      const from = pairUp(old, mine, [(a, b) => was.get(b) === a, (a, b) => !used.has(a) && !was.has(b) && a.label === b.label], (a, b) => gaps && !used.has(a) && !was.has(b));
+      const from = pairUp(old, mine, [(a, b) => was.get(b) === a, (a, b) => !used.has(a) && !was.has(b) && a.label === b.label], (a, b) => gaps && !used.has(a) && !was.has(b), (a, b) => Math.max(likeness(str(a.label), str(b.label)), family(a, b)));
       let done = false;
       mine.forEach((c, i) => { const a = old[from[i]]; if (a && !was.has(c) && !used.has(a)) { join(c, a); done = true; } });
       if (done) return true;
@@ -228,7 +238,7 @@ export function readKindText(kind: KindName, text: string, { before, taken = new
   /** Names in the order they came, each once, and which of `olds` each is. */
   const found = (shown: readonly string[], olds: readonly Fields[], field: string, more: (o: Fields, i: number) => boolean = () => true): number[] => {
     const names = shownNames(olds, field, letters);
-    return pairUp(olds, shown.map((s, i) => ({ s, i })), [(o, n) => names.get(str(o.key)) === n.s && more(o, n.i), (o, n) => str(o[field]) === named(n.s) && more(o, n.i), (o, n) => str(o[field]) === named(n.s)]);
+    return pairUp(olds, shown.map((s, i) => ({ s, i })), [(o, n) => names.get(str(o.key)) === n.s && more(o, n.i), (o, n) => str(o[field]) === named(n.s) && more(o, n.i), (o, n) => str(o[field]) === named(n.s)], () => true, (o, n) => likeness(str(o[field]), named(n.s)));
   };
   if (kind === 'sequence') {
     const actors: string[] = [], messages: Spec[] = [];
@@ -313,7 +323,7 @@ export function readKindText(kind: KindName, text: string, { before, taken = new
     const shownSteps = order.map((i) => oldSteps[i]);
     const stepAt = pairUp(shownSteps, steps, [
       (o, n) => stepNames.get(str(o.key)) === n.label && o.lane === laneKey(n.lane), (o, n) => str(o.label) === named(n.label) && o.lane === laneKey(n.lane), (o, n) => str(o.label) === named(n.label),
-    ]).map((i) => (i < 0 ? -1 : order[i]));
+    ], () => true, (o, n) => likeness(str(o.label), named(n.label))).map((i) => (i < 0 ? -1 : order[i]));
     const madeSteps = steps.map((s, i): Spec => {
       const o = oldSteps[stepAt[i]], label = named(s.label);
       return { ...o, key: str(o?.key) || keys.fresh(keyOf(label)), lane: laneKey(s.lane), label, ...(!o && /[?？]$/.test(label) ? { shape: 'diamond' } : {}) };
@@ -419,7 +429,7 @@ export function readKindText(kind: KindName, text: string, { before, taken = new
       } else add('text', unguarded(line));
     }
     if (!steps.length) return { ok: false, error: `手順がありません。${KIND_TEXTS.manual.how}` };
-    const olds = list(was.steps), from = pairUp(olds, steps, [(o, n) => str(o.title) === n.title, (o, n) => alike(o.title, n.title)]), keys = new Keys(taken, keysIn('steps'));
+    const olds = list(was.steps), from = pairUp(olds, steps, [(o, n) => str(o.title) === n.title, (o, n) => alike(o.title, n.title)], () => true, (o, n) => likeness(str(o.title), str(n.title))), keys = new Keys(taken, keysIn('steps'));
     steps.forEach((st, i) => {
       const o = olds[from[i]], before = isFields(o?.screen) ? o.screen : {};
       st.key = str(o?.key) || keys.fresh(`${name}.${i + 1}`);
@@ -571,7 +581,7 @@ export function kindText(kind: KindName, spec: unknown): string {
   }
   if (kind === 'wireframe') {
     const screens = Array.isArray(s.screens) ? list(s.screens) : [{ title: s.title, device: s.device, parts: s.parts, key: 'screen' }];
-    const out: string[] = [], names = shownNames(screens, 'title', `${letters}→`);
+    const out: string[] = [], names = shownNames(screens, 'title', letters);
     for (const sc of screens) {
       out.push(`# ${names.get(str(sc.key)) ?? ''}${str(sc.device) && sc.device !== 'desktop' ? ` (${str(sc.device)})` : ''}`);
       /** Where arrows lead from this part (from the screen itself: none given). */

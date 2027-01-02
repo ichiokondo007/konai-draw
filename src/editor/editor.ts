@@ -479,7 +479,7 @@ export interface Editor {
   commit(): void;
   /** Apply a list of operations as one undo step, all or nothing (see core/ops.ts and applyOpsNow). */
   /** `icons`: pictures already read, by the names the operations call them (a template's picture slot filled in the pick window). */
-  applyOps(ops: unknown, opts?: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>> }): OpsResult & { revision: number };
+  applyOps(ops: unknown, opts?: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>>; keep?: OpsContext['keep'] }): OpsResult & { revision: number };
   afterChange(): void;
   /** The one way to change the elements; unbinds gone shapes, puts bound ends back on their shapes, drops gone ids from the selection. No undo step. */
   setElements(elements: DrawElement[]): void;
@@ -1486,7 +1486,7 @@ export function createEditor(): Editor {
    * is going on, or when `expectedRevision` is given and the drawing has changed since (an agent working from an
    * old look of it). A text being typed is finished first.
    */
-  function applyOpsNow(ops: unknown, opts: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>> } = {}): OpsResult & { revision: number } {
+  function applyOpsNow(ops: unknown, opts: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>>; keep?: OpsContext['keep'] } = {}): OpsResult & { revision: number } {
     if (editor.action) return { ok: false, error: 'busy: a drag or drawing is going on', index: -1, revision: state.revision };
     // The 表の色 window shows colours not yet kept, the Mermaid editor a text: an agent waits until it is closed.
     const held = heldBy();
@@ -1495,7 +1495,7 @@ export function createEditor(): Editor {
     if (opts.expectedRevision !== undefined && opts.expectedRevision !== state.revision) {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
     }
-    const r = applyOps(state.elements, ops, { ...opsContext(),
+    const r = applyOps(state.elements, ops, { ...opsContext(), ...(opts.keep ? { keep: opts.keep } : {}),
       ...(opts.icons ? { image: (id: string) => opts.icons?.[id] ?? `no icon ${id}` } : {}) });
     if (!r.ok) return { ...r, revision: state.revision };
     const lookWas = JSON.stringify([state.theme, state.background, state.diagramDirection, state.kinds]);

@@ -197,13 +197,17 @@ export interface Held {
   into: Map<string, string>;
   /** Of a json: the key of the table that shows each place of the value (the place's names as JSON). */
   tables: Map<string, string>;
+  /** Of tabs and a menu: the keys of the elements that show their items, by the part (the key of its element). */
+  pieces: Map<string, string[]>;
+  /** What the text cannot say as it is, in words for the person. */
+  notes: string[];
 }
 
 /** What the drawing holds of a kind. What cannot be read is as it was written. */
 export function heldKind(record: KindRecord, elements: readonly DrawElement[]): Held {
   const byKey = new Map<string, DrawElement>(), keyOf = new Map<string, string>();
   for (const el of elements) if (el.key !== undefined) { byKey.set(el.key, el); keyOf.set(el.id, el.key); }
-  const held: Held = { spec: { ...record.spec }, release: [], into: new Map(), tables: new Map() };
+  const held: Held = { spec: { ...record.spec }, release: [], into: new Map(), tables: new Map(), pieces: new Map(), notes: [] };
   let spec: Spec;
   try {
     spec = told(record.kind, record.spec, (k) => byKey.get(k));
@@ -270,6 +274,8 @@ export function heldKind(record: KindRecord, elements: readonly DrawElement[]): 
       // (A table the diagram names and did not write is an end as it was.)
       if (!at) return tableOf(was) === key ? was : undefined;
       const column = row === undefined ? undefined : at.get(row);
+      // (Tied to the table itself: the row it was on was taken out, or a person led it there.)
+      if (row === undefined && at.size) return key;
       return column ? `${key}.${column}` : tableOf(was) === key ? settled(was) : key;
     }, (a, b) => tableOf(a) !== tableOf(b)).map(({ label, ...r }) => {
       // "所属（多 : 1）", or either alone.
@@ -326,7 +332,7 @@ export function heldKind(record: KindRecord, elements: readonly DrawElement[]): 
     const place = new Map<string, string>();
     const screens = fieldsOf(spec.screens).flatMap((s): Spec[] => {
       const key = str(s.key), before = fieldsOf(s.parts) as Spec[];
-      const parts = heldParts(before, key, byKey);
+      const parts = heldParts(before, key, byKey, held.pieces);
       if (!parts.length && !has(key)) return [];
       for (const k of [key, `${key}.title`]) place.set(k, key);
       for (const p of partsIn(before)) if (p.key !== undefined) place.set(`${key}.${str(p.key)}`, partsIn(parts).some((x) => x.key === p.key) ? `${key}.${str(p.key)}` : key);
@@ -349,7 +355,7 @@ export function heldKind(record: KindRecord, elements: readonly DrawElement[]): 
       ...spec, title: unwrapped(str(spec.title), shownWords(byKey.get(`${record.key}.title`))) || spec.title,
       steps: steps.filter((s) => lives(str(s.key))).map((s) => {
         const key = str(s.key), screen = isFields(s.screen) ? s.screen : null, before = fieldsOf(screen?.parts) as Spec[];
-        const parts = screen ? heldParts(before, `${key}.screen`, byKey) : [];
+        const parts = screen ? heldParts(before, `${key}.screen`, byKey, held.pieces) : [];
         return said({
           ...s, title: boxed(`${key}.title`, s.title) ?? s.title, text: s.text === undefined ? undefined : boxed(`${key}.text`, s.text),
           caution: s.caution === undefined ? undefined : boxed(`${key}.caution`, s.caution, /^(注意：|Caution:\s*)/), note: s.note === undefined ? undefined : boxed(`${key}.note`, s.note, /^(補足：|Note:\s*)/),
@@ -387,9 +393,9 @@ function causeWords(cause: Fields, shown: string): Spec {
 }
 
 /** A screen's parts as they stand: their words, and none that was taken away whole. */
-function heldParts(parts: readonly Spec[], screen: string, byKey: ReadonlyMap<string, DrawElement>): Spec[] {
+function heldParts(parts: readonly Spec[], screen: string, byKey: ReadonlyMap<string, DrawElement>, pieces: Map<string, string[]>): Spec[] {
   return parts.flatMap((p): Spec[] => {
-    const inner = p.parts === undefined ? [] : heldParts(fieldsOf(p.parts) as Spec[], screen, byKey);
+    const inner = p.parts === undefined ? [] : heldParts(fieldsOf(p.parts) as Spec[], screen, byKey, pieces);
     if (p.type === 'space') return [p];
     if (p.type === 'row') return inner.length > 1 ? [{ ...p, parts: inner }] : inner;
     const key = `${screen}.${str(p.key)}`, el = byKey.get(key), piece = (n: string): DrawElement | undefined => byKey.get(`${key}.${n}`);
@@ -410,11 +416,15 @@ function heldParts(parts: readonly Spec[], screen: string, byKey: ReadonlyMap<st
         return [said({ ...p, columns: head ? rows[0] : undefined, rows: rows.length > (head ? 1 : 0) ? rows.slice(head ? 1 : 0) : undefined })];
       }
       case 'tabs': {
-        const items = (p.items as string[] ?? []).flatMap((t, i) => { const tab = i ? piece(`t${i + 1}`) : el; return tab ? [shownWords(tab) || t] : []; });
-        return items.length ? [{ ...p, items }] : [];
+        const items = (p.items as string[] ?? []).flatMap((t, i) => { const tab = i ? piece(`t${i + 1}`) : el; return tab ? [{ t: shownWords(tab) || t, i }] : []; });
+        pieces.set(key, items.map(({ i }) => (i ? `${key}.t${i + 1}` : key)));
+        // (The one that stands out, by where it is now; gone: none is told.)
+        const was = typeof p.active === 'number' ? p.active : typeof p.active === 'string' ? Math.max(0, (p.items as string[] ?? []).indexOf(p.active)) : undefined, active = items.findIndex(({ i }) => i === was);
+        return items.length ? [said({ ...p, items: items.map(({ t }) => t), active: active < 0 ? undefined : active })] : [];
       }
       case 'nav': {
-        const items = (p.items as string[] ?? []).flatMap((t, i) => { const at = piece(`i${i + 1}`); return at ? [shownWords(at) || t] : []; });
+        const there = (p.items as string[] ?? []).flatMap((t, i) => { const at = piece(`i${i + 1}`); return at ? [{ t: shownWords(at) || t, k: `${key}.i${i + 1}` }] : []; }), items = there.map(({ t }) => t);
+        pieces.set(key, there.map(({ k }) => k));
         if (!el && !items.length) return [];
         const own = el && canHoldLabels(el) ? el.labels?.left || el.labels?.center : undefined;
         return [said({ ...p, items, label: own || p.label })];
@@ -444,12 +454,21 @@ function heldJson(spec: Spec, byKey: ReadonlyMap<string, DrawElement>, held: Hel
     const cells = el?.type === 'table' ? el.cells.slice(1).map((r) => [r[0]?.text ?? '', r[1]?.text ?? '']) : n.rows.map((r) => [r.name, r.value]);
     const from = pairUp(n.rows, cells, [(o, r) => o.name === r[0] && o.value === r[1], (o, r) => o.name === r[0], (o, r) => o.value === r[1] && o.kids.length > 0]);
     const out: [string, unknown][] = [];
-    const put = (name: string, at: number, shown: string | null): void => {
+    /** A name not given yet in this table: a json has each once. */
+    const only = (name: string): string => {
+      if (list || !out.some(([k]) => k === name)) return name;
+      let other = name;
+      for (let i = 2; out.some(([k]) => k === other) || cells.some(([k]) => k.trim() === other); i++) other = `${name} (${i})`;
+      held.notes.push(`「${name}」が同じ表に 2 つあります。JSON では 1 つしか書けないので、あとの方を「${other}」と書いています`);
+      return other;
+    };
+    const put = (called: string, at: number, shown: string | null): void => {
+      const name = only(called);
       const row = n.rows[at], old = entries[at]?.[1], here = [...path, list ? String(out.length) : name];
       if (!row.kids.length) { out.push([name, shown === null || shown === row.value || (old !== null && typeof old === 'object' && /^[[{].*[\]}]$/.test(shown) && shown.includes('…')) ? old : read(shown, old)]); return; }
       const kids = row.kids.filter(lives);
-      // What a row leads to was taken away: the row goes with it.
-      if (!kids.length) return;
+      // What a row leads to was taken away: the row stays, with nothing in it.
+      if (!kids.length) { out.push([name, Array.isArray(old) ? [] : {}]); return; }
       if (Array.isArray(old) && row.kids.every((k) => k.path.length === n.path.length + 2)) {
         const kept = row.kids.flatMap((k, i) => (kids.includes(k) ? [{ k, v: (old as unknown[])[i] }] : []));
         out.push([name, [...kept.map((x, i) => walk(x.k, x.v, [...here, String(i)])), ...(old as unknown[]).slice(row.kids.length)]]);
@@ -462,12 +481,12 @@ function heldJson(spec: Spec, byKey: ReadonlyMap<string, DrawElement>, held: Hel
       // The name a table was given in its own head is the name of what it shows.
       const head = row?.kids.length === 1 && row.kids[0].title === row.name ? shownWords(byKey.get(row.kids[0].key)) : '';
       if (row) put(list ? row.name : (name === row.name && head ? head : name.trim()) || row.name, at, shown);
-      else if (name.trim() || shown.trim()) out.push([name.trim(), read(shown, undefined)]);
+      else if (name.trim() || shown.trim()) out.push([only(name.trim()), read(shown, undefined)]);
     });
     // A row taken away stays while what it leads to stands; what was not drawn is as it was.
     n.rows.forEach((row, at) => { if (!from.includes(at) && row.kids.some(lives)) put(row.name, at, null); });
     const drawn = entries.length > n.rows.length || n.rows.at(-1)?.name === '…' ? n.rows.length - 1 : n.rows.length;
-    if (drawn < entries.length) out.push(...entries.slice(drawn));
+    for (const [k, x] of entries.slice(drawn)) out.push([only(k), x]);
     return list ? out.map(([, x]) => x) : Object.fromEntries(out);
   };
   const title = shownWords(byKey.get(root.key)), now = walk(root, value, []);

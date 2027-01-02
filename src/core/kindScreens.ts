@@ -4,7 +4,7 @@
 // operations by lasting keys, as every kind (kinds.ts): what they make are plain boxes, texts, tables and lines.
 // Pure, no DOM. See docs/superpowers/specs/2026-12-22-examples-design.md §2.4, §2.5.
 import { isLinear } from './bindings.ts';
-import { KindError, aKey, dropStale, freeOrigin, isFields, joinedKey, number, putBox, putLine, putTable, putText, splitEnd, text, widthOf } from './kindBase.ts';
+import { KindError, aKey, dropStale, freeOrigin, isFields, joinedKey, number, putBox, putLine, putTable, putText, sizeOf, splitEnd, text, widthOf } from './kindBase.ts';
 import type { Fields, KindHost, KindRecord } from './kindBase.ts';
 import type { Box } from './types.ts';
 import { wrapText } from './wrap.ts';
@@ -112,7 +112,7 @@ function layPart(laid: Laid, part: Part, x: number, y: number, width: number): n
     case 'heading':
     case 'text':
     case 'link': {
-      const size = part.type === 'heading' ? UI.heading : UI.words;
+      const size = sizeOf(host, key, part.type === 'heading' ? UI.heading : UI.words);
       const got = words(key, wrapped(host, part.label || (part.type === 'link' ? 'link' : ' '), size, width), size, { x, y }, part.type === 'link' ? { strokeColor: 'skyBlue' } : stress ? { strokeColor: 'red' } : undefined);
       note({ x, y, width: got.width, height: got.height });
       return got.height;
@@ -121,7 +121,7 @@ function layPart(laid: Laid, part: Part, x: number, y: number, width: number): n
     case 'textarea':
     case 'select': {
       let top = y;
-      if (part.label) top += words(sub(key, 'label', path), wrapped(host, part.label, UI.label, width), UI.label, { x, y }).height + 4;
+      if (part.label) top += words(sub(key, 'label', path), wrapped(host, part.label, sizeOf(host, sub(key, 'label', path), UI.label), width), UI.label, { x, y }).height + 4;
       const inside = typeof raw.value === 'string' ? raw.value : typeof raw.placeholder === 'string' ? raw.placeholder : '';
       const height = part.type === 'textarea' ? Math.max(72, number(raw.height, `${path}.height`) ?? 72) : UI.field;
       const shown = inside && host.measure(inside, 13) > width - 48 ? '' : inside;
@@ -136,7 +136,7 @@ function layPart(laid: Laid, part: Part, x: number, y: number, width: number): n
       clear(host, key, [part.type === 'radio' ? 'ellipse' : 'rectangle'], path);
       made.push(key);
       putBox(host, key, path, { bare: true, x, y: y + 1, width: mark, height: mark, type: part.type === 'radio' ? 'ellipse' : 'rectangle', ...(part.type === 'radio' ? {} : { cornerRadius: 3 }), style: raw.checked === true ? { backgroundColor: 'skyBlue.4', fillStyle: 'solid', strokeWidth: 1 } : { strokeWidth: 1 } });
-      const got = words(sub(key, 'label', path), wrapped(host, part.label || ' ', UI.words, width - mark - 8), UI.words, { x: x + mark + 8, y });
+      const got = words(sub(key, 'label', path), wrapped(host, part.label || ' ', sizeOf(host, sub(key, 'label', path), UI.words), width - mark - 8), UI.words, { x: x + mark + 8, y });
       const height = Math.max(mark + 2, got.height);
       note({ x, y, width: mark + 8 + got.width, height });
       return height;
@@ -191,7 +191,7 @@ function layPart(laid: Laid, part: Part, x: number, y: number, width: number): n
       const height = 40;
       box(key, { x, y, width, height }, { ...(part.label && host.measure(part.label, 13) < width / 2 ? { labels: { left: part.label } } : {}), labelSize: 18, cornerRadius: 0, style: stress ?? { strokeColor: 'gray', strokeWidth: 1, backgroundColor: 'gray.1', fillStyle: 'solid' } });
       // Its items from the right when it has a name, else from the left.
-      const sizes = items.map((t) => host.measure(t, UI.label));
+      const sizes = items.map((t, i) => host.measure(t, sizeOf(host, sub(key, `i${i + 1}`, path), UI.label)));
       const total = sizes.reduce((a, b) => a + b, 0) + Math.max(0, items.length - 1) * 18;
       let at = part.label ? x + width - 12 - total : x + 12;
       items.forEach((t, i) => { words(sub(key, `i${i + 1}`, path), t, UI.label, { x: Math.round(at), y: y + 11 }); at += sizes[i] + 18; });
@@ -212,7 +212,7 @@ function layPart(laid: Laid, part: Part, x: number, y: number, width: number): n
       // A card: a frame made first (behind what it holds), then fitted to its parts.
       box(key, { x, y, width, height: 60 }, { bare: true, cornerRadius: 8, style: stress ?? { strokeWidth: 1 } });
       let top = y + 12;
-      if (part.label) top += words(sub(key, 'title', path), wrapped(host, part.label, 15, width - 24), 15, { x: x + 12, y: top }).height + 8;
+      if (part.label) top += words(sub(key, 'title', path), wrapped(host, part.label, sizeOf(host, sub(key, 'title', path), 15), width - 24), 15, { x: x + 12, y: top }).height + 8;
       for (const p of parts) top += layPart(laid, p, x + 12, top, width - 24) + UI.gap;
       const height = top - UI.gap + 12 - y;
       host.run({ op: 'update', id: key, set: { height: Math.round(height) } }, path);
@@ -268,7 +268,7 @@ function layScreen(host: KindHost, made: string[], s: ScreenSpec, x: number, y: 
   if (s.title) {
     const title = sub(s.key, 'title', s.path), rule = sub(s.key, 'rule', s.path);
     clear(host, title, ['text'], s.path);
-    const got = putText(host, title, s.path, { x: x + UI.pad + (s.device === 'phone' ? 6 : 0), y: y + 10, text: wrapped(host, s.title, 15, s.width - 2 * UI.pad - 12), fontSize: 15 });
+    const got = putText(host, title, s.path, { x: x + UI.pad + (s.device === 'phone' ? 6 : 0), y: y + 10, text: wrapped(host, s.title, sizeOf(host, title, 15), s.width - 2 * UI.pad - 12), fontSize: 15 });
     const at = y + 10 + got.height + 8;
     const points = [[x + 14, Math.round(at)], [x + s.width - 14, Math.round(at)]];
     const was = host.keyed(rule);
@@ -451,7 +451,7 @@ export function applyManual(given: Fields, host: KindHost, before: KindRecord | 
   };
   if (title) {
     clear(host, titleKey, ['text'], 'title');
-    y += putText(host, titleKey, 'title', { x: left, y, text: wrapped(host, title, HOW.title, HOW.toWords + HOW.words), fontSize: HOW.title }).height + 28;
+    y += putText(host, titleKey, 'title', { x: left, y, text: wrapped(host, title, sizeOf(host, titleKey, HOW.title), HOW.toWords + HOW.words), fontSize: HOW.title }).height + 28;
     made.push(titleKey);
   }
   const wordsLeft = left + HOW.toWords;
@@ -464,7 +464,7 @@ export function applyManual(given: Fields, host: KindHost, before: KindRecord | 
     const say = (part: string, words: string, size: number): void => {
       const k = piece(s.key, part, s.path);
       clear(host, k, ['text'], s.path);
-      at += putText(host, k, s.path, { x: wordsLeft, y: Math.round(at), text: balanced(host, words, size, HOW.words), fontSize: size }).height + 10;
+      at += putText(host, k, s.path, { x: wordsLeft, y: Math.round(at), text: balanced(host, words, sizeOf(host, k, size), HOW.words), fontSize: size }).height + 10;
       made.push(k);
     };
     say('title', s.title, HOW.step);

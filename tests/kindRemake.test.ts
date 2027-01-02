@@ -6,10 +6,11 @@ import { readFileSync } from 'node:fs';
 import { KIND_NAMES } from '../src/core/kinds.ts';
 import type { KindName, KindRecord } from '../src/core/kinds.ts';
 import { KIND_TEXTS, kindText, parseKindText } from '../src/core/kindText.ts';
-import { heldText, makeKindOps, remakeKindOps } from '../src/core/kindRemake.ts';
+import { heldText, makeKindOps, remakeKindOps, remakeNotes } from '../src/core/kindRemake.ts';
 import { heldKind, kindOf, membersOf, unwrapped } from '../src/core/kindHeld.ts';
 import { copiedKinds, kindsWithin } from '../src/core/kindCopies.ts';
 import { applyOps } from '../src/core/ops.ts';
+import type { OpsContext } from '../src/core/ops.ts';
 import { makeClipboard, readClipboard } from '../src/core/clipboard.ts';
 import { readScratchpadItem, scratchpadText } from '../src/core/scratchpad.ts';
 import { readTemplate, slotWords, templateText } from '../src/core/templates.ts';
@@ -23,8 +24,8 @@ import type { DrawElement } from '../src/core/types.ts';
 interface Drawing { els: DrawElement[]; kinds: KindRecord[] }
 const EMPTY: Drawing = { els: [], kinds: [] };
 const ctx = (d: Drawing) => ({ measure: approxMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', kinds: d.kinds });
-function run(d: Drawing, ops: unknown[]): Drawing {
-  const r = applyOps(d.els, ops, ctx(d));
+function run(d: Drawing, ops: unknown[], keep?: OpsContext['keep']): Drawing {
+  const r = applyOps(d.els, ops, { ...ctx(d), ...(keep ? { keep } : {}) });
   assert.ok(r.ok, r.ok ? '' : r.error);
   return r.ok ? { els: r.elements, kinds: r.kinds ?? d.kinds } : d;
 }
@@ -36,7 +37,7 @@ function make(kind: KindName, text: string, d: Drawing = EMPTY): Drawing {
 function remake(d: Drawing, record: KindRecord, text = heldText(record, d.els)): Drawing {
   const r = remakeKindOps(record, text, d.els, ctx(d));
   assert.ok(r.ok, r.ok ? '' : `${record.kind}: ${r.error}\n${text}`);
-  return r.ok ? run(d, r.ops) : d;
+  return r.ok ? run(d, r.ops, r.keep) : d;
 }
 const el = (d: Drawing, key: string): DrawElement => { const found = d.els.find((e) => e.key === key); assert.ok(found, `no ${key}: ${d.els.map((e) => e.key).join(' ')}`); return found as DrawElement; };
 const said = (e: DrawElement): string => (e.type === 'text' ? e.text : isLinear(e) ? e.label ?? '' : 'labels' in e ? Object.values(e.labels ?? {}).join('/') : '');
@@ -370,7 +371,7 @@ test('every kind placed from a template under a prefix: its text is the template
   }
 });
 
-test('a line a diagram hangs together by, led to a box of a person\'s own, stays there; the diagram draws its own anew', () => {
+test('a line a diagram hangs together by, led to a box of a person\'s own, stays there, and none is drawn in its place', () => {
   for (const kind of ['mindmap', 'manual'] as const) {
     let d = make(kind, KIND_TEXTS[kind].sample);
     const line = d.els.find((e) => isLinear(e) && e.endBinding && e.key?.includes('>'))!;
@@ -379,7 +380,217 @@ test('a line a diagram hangs together by, led to a box of a person\'s own, stays
     assert.equal(heldText(d.kinds[0], d.els), text, kind);
     const again = remake(d, d.kinds[0]), loose = again.els.find((e) => e.id === line.id);
     assert.ok(loose && isLinear(loose) && loose.key === undefined && loose.startBinding?.elementId === el(again, 'mine').id, kind);
-    assert.equal(again.els.length, d.els.length + 1, kind);
-    assert.ok(again.els.some((e) => e.key === line.key), kind);
+    assert.deepEqual(ids(again), ids(d), kind);
   }
+});
+
+// ---- 何も変えずに作り直す: nothing but places may change ----
+
+const PLACES = ['x', 'y', 'width', 'height', 'points', 'handles', 'bend', 'startBinding', 'endBinding', 'columnWidths', 'rowHeights', 'groupIds'];
+/** What is not as it was, places apart (a line goes by what it leads between, a tab and a menu's item by its place). */
+function changes(was: Drawing, now: Drawing): string[] {
+  const look = (e: DrawElement): Record<string, unknown> => Object.fromEntries(Object.entries(e).filter(([k]) => !PLACES.includes(k)).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const out = now.els.filter((e) => !was.els.some((x) => x.id === e.id)).map((e) => `new ${e.key}`);
+  for (const e of was.els) {
+    const n = now.els.find((x) => x.id === e.id);
+    if (!n) { out.push(`gone ${e.key}`); continue; }
+    const a = look(e), b = look(n);
+    // (A json's names stand in two tables: one changed in the one follows in the other; "{ }" and "[2]" tell of a table.)
+    if (e.type === 'table' && n.type === 'table' && e.key?.startsWith('json') && e.cells.length === n.cells.length) {
+      const all = was.els.flatMap((x) => (x.type === 'table' ? x.cells.map((r) => r[0].text.trim().replace(/\[\d+\]$/, '')) : []));
+      b.cells = n.cells.map((r, i) => (r[0].text !== e.cells[i][0].text && all.includes(r[0].text.trim().replace(/\[\d+\]$/, '')) ? [e.cells[i][0], ...r.slice(1)] : r)).map((r, i) => (/^[[{].*[\]}]$/.test(r[1]?.text) && /^[[{].*[\]}]$/.test(e.cells[i][1]?.text) ? [r[0], e.cells[i][1], ...r.slice(2)] : r));
+    }
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (JSON.stringify(a[k]) !== JSON.stringify(b[k]) && !(k === 'key' && (isLinear(e) || /\.[ti]\d+( |$)/.test(`${e.key} ${n.key}`) || (e.type === 'table' && e.key?.startsWith('json'))))) out.push(`${e.key}.${k}: ${JSON.stringify(a[k])} → ${JSON.stringify(b[k])}`);
+  }
+  return out;
+}
+const ODD = ['新しい', '　全角', '  半角', '\tタブ', 'うしろ　', ' ', 'a > b', 'x: y', '1. z', '- q', '・中', '* 星', 'A -> B', '-> C', '--', 'n\nm', '\n前', '(1 : 多)', '（多 : 1）', 'あ, い、う', '[x] y', 'a | b', 'a / b', '＃見出し', '#見出し', '\\n', '⏎', '␣a', '⟨2⟩', 'a⟨2⟩', '⦙', '∶', '注意: z', '画面: ボタン: a', 'title: t', '{"a": 1}', 'null', '12', '…', '"q"', '画像', 'link', '線', 'ログイン', '顧客', '検索', 'customer', 'items', 'phone', '(phone)', '？', '\u00a0n'];
+
+/** One change by hand to `e`, by its kind; null: none there. */
+function byHand(e: DrawElement, what: string, words: string): Record<string, unknown> | null {
+  const set = (v: Record<string, unknown>): Record<string, unknown> => ({ op: 'update', id: e.id, set: v });
+  const box = 'labels' in e || ['rectangle', 'ellipse', 'diamond'].includes(e.type);
+  switch (what) {
+    case 'words': return e.type === 'table' ? null : isLinear(e) ? { op: 'label', id: e.id, text: words } : e.type === 'text' ? set({ text: words }) : box ? set({ labels: { [Object.keys(('labels' in e && e.labels) || { center: 1 })[0]]: words } }) : null;
+    case 'corner': return box && e.type !== 'table' ? set({ labels: { topRight: words, bottom: 'b' } }) : null;
+    case 'colour': return set({ style: { strokeColor: RED, opacity: 60, strokeWidth: 4, ...(box ? { backgroundColor: '#b2f2bb', fillStyle: 'solid' } : {}) } });
+    case 'dots': return isLinear(e) ? set({ style: { strokeStyle: 'dotted' }, endArrowhead: 'dot', startArrowhead: 'arrow' }) : set({ style: { strokeStyle: 'dotted', roughness: 0 } });
+    case 'letters': return e.type === 'text' ? set({ fontSize: 31 }) : null;
+    case 'cell': return e.type === 'table' ? set({ cells: [{ row: e.cells.length - 1, col: 0, text: words, fill: '#ffec99', bold: true }] }) : null;
+    case 'shape': return e.type === 'rectangle' ? set({ shape: 'hexagon' }) : null;
+    default: return null;
+  }
+}
+/** A line of each sample written otherwise. */
+const ELSEWHERE: Readonly<Record<KindName, [string, string]>> = {
+  sequence: ['認証を依頼', '認証を頼む'], er: ['メール', 'メールアドレス'], swimlane: ['見積を直す', '見積を見直す'], mindmap: ['利用者の声', '利用者の意見'], fishbone: ['仕様の変更が多い', '仕様がよく変わる'],
+  json: ['1024', '4096'], wireframe: ['パスワードを忘れた', 'パスワードが分からない'], manual: ['写真を選びます', '写真を 1 枚選びます'],
+};
+/** Remade from its own text, as the window does it: what is not as it was, or what was told. */
+function unchanged(d: Drawing, key: string): string[] {
+  const record = d.kinds.find((k) => k.key === key)!, text = heldText(record, d.els), r = remakeKindOps(record, text, d.els, ctx(d));
+  if (!r.ok) return [`refused: ${r.error}\n${text}`];
+  return changes(d, run(d, r.ops, r.keep));
+}
+
+test('every kind × every element × every odd wording and look: the text opened and given back changes nothing but places', () => {
+  for (const kind of KIND_NAMES) {
+    const d = make(kind, KIND_TEXTS[kind].sample);
+    d.els.forEach((e, i) => {
+      for (const what of ['words', 'corner', 'colour', 'dots', 'letters', 'cell', 'shape']) {
+        // (Each wording on some element of each sort, not every one on each.)
+        const list = what === 'words' || what === 'cell' ? ODD.filter((_, n) => (n + i) % 6 === 0) : [ODD[(i * 7) % ODD.length]];
+        for (const words of list) {
+          const op = byHand(e, what, words);
+          if (!op) continue;
+          const r = applyOps(d.els, [op], ctx(d));
+          if (!r.ok) continue;
+          assert.deepEqual(unchanged({ els: r.elements, kinds: d.kinds }, kind), [], `${kind} ${e.key} ${what} ${JSON.stringify(words)}`);
+          // And with another line of the text changed: only what that line says.
+          const mine = { els: r.elements, kinds: d.kinds }, text = heldText(d.kinds[0], mine.els), [from, to] = ELSEWHERE[kind], edited = text.replace(from, to);
+          if (edited !== text) assert.deepEqual(changes(mine, remake(mine, d.kinds[0], edited)).filter((c) => !c.replaceAll('\\n', '').includes(to)), [], `${kind} ${e.key} ${what} ${JSON.stringify(words)}, and ${to}`);
+        }
+      }
+    });
+  }
+});
+
+test('at random: many changes by hand at once, then opened and given back — nothing but places changes, or it is told', () => {
+  const words = [...ODD, 'customer', 'items', '機能', '市場', 'API', '注文ID'];
+  let seed = 20270102;
+  const rnd = (): number => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }, pick = <T,>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)];
+  for (let n = 0; n < 400; n++) {
+    const kind = KIND_NAMES[n % KIND_NAMES.length], log: string[] = [];
+    let d = make(kind, KIND_TEXTS[kind].sample, rnd() < 0.3 ? make('er', KIND_TEXTS.er.sample) : EMPTY);
+    const record = d.kinds.at(-1)!, key = record.key;
+    for (let i = 0; i < 5; i++) {
+      const mine = of(d, record), e = pick(mine);
+      if (!e) break;
+      const what = pick(['words', 'words', 'words', 'corner', 'colour', 'dots', 'letters', 'cell', 'cell', 'shape', 'delete', 'copy', 'add', 'size', 'row', 'lead']);
+      const op = what === 'delete' ? { op: 'delete', ids: [e.id] } : what === 'copy' ? { op: 'duplicate', ids: [e.id] } : what === 'add' ? { op: 'create', element: { type: 'rectangle', x: 0, y: 4000, labels: { center: pick(words) } } }
+        : what === 'size' ? (isLinear(e) || e.type === 'text' ? null : { op: 'update', id: e.id, set: { width: Math.round(e.width * (0.7 + rnd())), height: Math.round(e.height * (0.7 + rnd())) } })
+        : what === 'row' ? (e.type === 'table' ? { op: pick(['tableInsert', 'tableDelete']), id: e.id, row: 1 + Math.floor(rnd() * (e.cells.length - 1)) } : null)
+        : what === 'lead' ? (isLinear(e) ? { op: 'reconnect', id: e.id, [pick(['from', 'to'])]: pick(d.els).id } : null) : byHand(e, what, pick(words));
+      const r = op && applyOps(d.els, [op], ctx(d));
+      if (r && r.ok) { d = { els: r.elements, kinds: r.kinds ?? d.kinds }; log.push(`${e.key} ${JSON.stringify(op)}`); }
+    }
+    if (!of(d, record).length) continue;
+    const loose = new Set(d.els.filter((e) => isLinear(e) && (!e.startBinding || !e.endBinding)).map((e) => `gone ${e.key}`));
+    const text = heldText(record, d.els), r = remakeKindOps(record, text, d.els, ctx(d));
+    if (!r.ok) {
+      // (Of a diagram with nothing left that a text is made of, there is nothing to make.)
+      assert.ok(!/^\d+ 行目を読めません/.test(r.error), `${r.error}\n${text}\n${log.join('\n')}`);
+      continue;
+    }
+    // (What hung under a node that was taken away hangs under the one above it, by a line of its own.)
+    const hung = log.some((l) => /^mindmap[\d.]* .*"op":"delete"/.test(l)), again = run(d, r.ops, r.keep), bad = changes(d, again).filter((c) => !loose.has(c) && !(kind === 'mindmap' && /^new .*>/.test(c) && hung)), then = heldText(again.kinds.find((k) => k.key === key)!, again.els);
+    // (A swimlane's chains may start at another of its arrows: the same steps and words all the same.)
+    const said = (t: string): string => (kind === 'swimlane' ? [...new Set(t.split(/>(?:\[[^\]]*\])?|\n/).map((x) => x.trim()))].sort().join() : t);
+    if (said(then) !== said(text)) bad.push(`the text is then\n${then}`);
+    assert.deepEqual(r.lost?.some((l) => !l.includes('大きさ')) ? [] : bad, [], `${n} ${key}\n${log.join('\n')}\n${text}`);
+  }
+});
+
+const hand = (d: Drawing, id: string, set: Record<string, unknown>): Drawing => run(d, [{ op: 'update', id, set }]);
+const FILL = '#ffec99';
+const coloured = (d: Drawing, words: string): Drawing => hand(d, withWords(d, words).id, { style: { backgroundColor: FILL } });
+const notes = (d: Drawing, k = d.kinds[0]): string[] => remakeNotes(k, d.els, ctx(d));
+
+test('a name that begins with spaces is no deeper in; with another line changed it keeps its colour and what hangs under it', () => {
+  for (const kind of ['mindmap', 'fishbone'] as const) for (const lead of ['  ', '　', '\t', '\u00a0']) {
+    const word = kind === 'mindmap' ? '機能' : '方法', other = kind === 'mindmap' ? '費用' : '環境';
+    let d = coloured(make(kind, KIND_TEXTS[kind].sample), word);
+    d = hand(d, withWords(d, word).id, { labels: { center: lead + word } });
+    const box = withWords(d, lead + word), again = remake(d, d.kinds[0], heldText(d.kinds[0], d.els).replace(`\n  ${other}`, '\n  別の名前'));
+    const now = again.els.find((e) => e.id === box.id)!;
+    assert.deepEqual([now.backgroundColor, said(now), now.key], [FILL, lead + word, box.key], kind);
+    assert.deepEqual(ids(again), ids(d));
+    assert.ok(withWords(again, '別の名前'));
+  }
+});
+
+test('json: a row called as another is told when the window opens, and its table stays; another line changed with it', () => {
+  let d = make('json', KIND_TEXTS.json.sample);
+  d = hand(hand(d, 'json.customer', { style: { strokeColor: RED } }), 'json', { cells: [{ row: 2, col: 0, text: 'items' }] });
+  assert.equal(notes(d).length, 1);
+  assert.match(notes(d)[0], /「items」が同じ表に 2 つあります/);
+  const text = heldText(d.kinds[0], d.els), customer = el(d, 'json.customer').id;
+  for (const t of [text, text.replace('1024', '2048')]) {
+    const again = remake(d, d.kinds[0], t), table = again.els.find((e) => e.id === customer);
+    assert.deepEqual(ids(again), ids(d));
+    assert.equal(table?.strokeColor, RED);
+    assert.deepEqual((el(again, 'json') as { cells: { text: string }[][] }).cells.map((r) => r[0].text), ['注文', 'id', 'items', 'items', 'tags']);
+  }
+});
+
+test('words where a kind writes none stay, whatever else the text changes', () => {
+  const at: [KindName, string, Record<string, unknown>, (t: string) => string][] = [
+    ['fishbone', 'fishbone.1.bone', { label: '主因' }, (t) => t.replace('環境', '外')], ['fishbone', 'fishbone.2', { labels: { bottomRight: '★' } }, (t) => t.replace('環境', '外')],
+    ['manual', 'manual.1>manual.2', { label: '次へ' }, (t) => t.replace('申請する', '出す')], ['manual', 'manual.2', { labels: { topRight: '★' } }, (t) => t.replace('申請する', '出す')],
+    ['json', 'json.customer.in', { label: '1 : 1' }, (t) => t.replace('1024', '7')], ['wireframe', 'ログイン.p2', { labels: { topRight: '必須' } }, (t) => t.replace('パスワードを忘れた', '困ったとき')],
+    ['wireframe', 'ホーム.p1.t2', { labels: { topRight: '3' } }, (t) => t.replace('新着', '最新')], ['wireframe', 'ログイン.k1', { labels: { right: '→' } }, (t) => t.replace('パスワードを忘れた', '困ったとき')],
+  ];
+  for (const [kind, key, set, by] of at) {
+    const made = make(kind, KIND_TEXTS[kind].sample), mine = el(made, key), d = 'label' in set ? run(made, [{ op: 'label', id: key, text: set.label }]) : hand(made, key, set);
+    const text = heldText(d.kinds[0], d.els), edited = by(text);
+    assert.notEqual(edited, text, key);
+    const again = remake(d, d.kinds[0], edited), now = again.els.find((e) => e.id === mine.id);
+    assert.ok(now, key);
+    if (now && isLinear(now)) assert.equal(now.label, set.label, key);
+    else assert.deepEqual(now && 'labels' in now && { ...now.labels, center: 0, left: 0 }, { ...(set.labels as object), center: 0, left: 0 }, key);
+  }
+});
+
+test('a line put in and the one under it renamed at once: the colour stays with the one renamed', () => {
+  const m = coloured(make('mindmap', KIND_TEXTS.mindmap.sample), '機能'), one = remake(m, m.kinds[0], heldText(m.kinds[0], m.els).replace('  機能', '  目的\n  できること'));
+  assert.equal(withWords(one, 'できること').backgroundColor, FILL);
+  assert.notEqual(withWords(one, '目的').backgroundColor, FILL);
+  const swim = coloured(make('swimlane', KIND_TEXTS.swimlane.sample), '請求書を出す'), two = remake(swim, swim.kinds[0], heldText(swim.kinds[0], swim.els).replace('経理: 請求書を出す', '経理: 確かめる > 経理: 請求書を送る'));
+  assert.equal(withWords(two, '請求書を送る').backgroundColor, FILL);
+  assert.notEqual(withWords(two, '確かめる').backgroundColor, FILL);
+});
+
+test('tabs and a menu: one taken out from among the others, by hand or in the text, leaves the others their colours', () => {
+  const text = '# A\nタブ: 一, 二, 三\nメニュー: 甲, 乙, 丙\nリスト: x';
+  for (const [first, mid, last] of [['一', '二', '三'], ['甲', '乙', '丙']]) for (const gone of [first, mid]) for (const byText of [false, true]) {
+    const all = make('wireframe', text), stays = gone === first ? mid : first;
+    let d = hand(hand(all, withWords(all, last).id, { style: { strokeColor: RED } }), withWords(all, stays).id, { style: { strokeColor: '#2f9e44' } });
+    const was = [withWords(d, stays).id, withWords(d, last).id];
+    if (!byText) d = run(d, [{ op: 'delete', ids: [withWords(d, gone).id] }]);
+    const held = heldText(d.kinds[0], d.els), again = remake(d, d.kinds[0], byText ? held.replace(`${gone}, `, '') : held);
+    assert.deepEqual([withWords(again, stays), withWords(again, last)].map((e) => [e.id, e.strokeColor]), [[was[0], '#2f9e44'], [was[1], RED]], `${gone} ${byText}`);
+    assert.ok(!again.els.some((e) => said(e) === gone));
+  }
+});
+
+test('a screen with |, -> and brackets in its name, and an arrow to it; a wide ＃ stays wide', () => {
+  for (const name of ['a | b', 'a -> b', 'ホーム (新)', '[x] 家', '＃家', '#家', 'a｜b → c']) {
+    let d = make('wireframe', KIND_TEXTS.wireframe.sample);
+    d = hand(d, withWords(d, 'ホーム').id, { text: name });
+    const again = remake(d, d.kinds[0], heldText(d.kinds[0], d.els).replace('記事 1', '記事'));
+    assert.deepEqual(ids(again), ids(d), name);
+    assert.ok(withWords(again, name));
+  }
+});
+
+test('a how-to\'s letters keep their size, with room made for them; a dotted message stays dotted', () => {
+  let d = make('manual', KIND_TEXTS.manual.sample);
+  d = hand(d, 'manual.2.text', { fontSize: 72 });
+  const again = remake(d, d.kinds[0], heldText(d.kinds[0], d.els).replace('申請する', '出す')), text = el(again, 'manual.2.text');
+  assert.ok(text.type === 'text' && text.fontSize === 72);
+  assert.ok(text.y + text.height <= el(again, 'manual.2.caution').y);
+  let s = make('sequence', KIND_TEXTS.sequence.sample);
+  s = hand(s, 'm2', { style: { strokeStyle: 'dotted' } });
+  const t = heldText(s.kinds[0], s.els);
+  assert.equal(el(remake(s, s.kinds[0], t.replace('結果', '返事')), 'm2').strokeStyle, 'dotted');
+  // (Said otherwise in the text, it is as the text says.)
+  assert.equal(el(remake(s, s.kinds[0], t.replace('Web -> API', 'Web --> API')), 'm2').strokeStyle, 'dashed');
+});
+
+test('a size stays where there is room for it; where there is none it is told before', () => {
+  const d = make('fishbone', KIND_TEXTS.fishbone.sample), key = withWords(d, '環境').key!, was = el(d, key);
+  const small = hand(d, key, { width: was.width - 20, height: was.height - 6 });
+  assert.deepEqual([el(remake(small, small.kinds[0]), key)].map((e) => [e.width, e.height]), [[was.width - 20, was.height - 6]]);
+  assert.deepEqual(notes(small), []);
+  assert.deepEqual(notes(hand(d, key, { width: 900, height: 900 })), ['「環境」の大きさは残りません']);
 });

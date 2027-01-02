@@ -97,6 +97,8 @@ export interface OpsContext {
   kinds?: readonly KindRecord[];
   /** A template by its id or name (see templates.ts), or why there is none such. Without it, no templates. */
   template?: (id: string) => Template | string;
+  /** A diagram made again from its text (kindRemake.ts): what was done to it by hand, put into what the operations made. */
+  keep?: (elements: DrawElement[]) => DrawElement[];
 }
 
 export type OpsResult =
@@ -1574,6 +1576,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
               style: (raw, filled) => styleFrom(raw, filled, theme),
               measure: (words, size) => ctx.measure(words, size, themeFont(theme) ?? ctx.font),
               colors: theme?.colors ?? [],
+              byHand: ctx.keep !== undefined,
             }, held);
             for (const key of done.keys) diagramKeys.add(key);
             kinds = [...held.filter((k) => k.key !== done.record.key), done.record].slice(-MAX_KINDS);
@@ -1784,6 +1787,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   }
   if (placed.size) els = els.map((el) => (isLinear(el) && placed.has(el.id) ? tiedWhereItLies(el, els) : el));
   els = updateBoundArrows(unbindMissing(els));
+  if (ctx.keep) els = ctx.keep(els);
   // Every element made or changed must read back from a file as it is: no value the file would change or drop.
   const before = new Set(elements);
   const changed = els.filter((el) => !before.has(el));
