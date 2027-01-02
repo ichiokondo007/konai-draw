@@ -8,6 +8,10 @@
 
 テストは `npm test` で実行します。型の検査（`npm run typecheck`）が通ってからユニットテストを動かします。型の検査だけをするときは `npm run typecheck` です。
 
+### リポジトリの MCP サーバーを登録する
+
+`npm ci` と `npm run build` の後で、`claude mcp add konai-draw -- node /path/to/konai-draw/out/mcp.cjs` を実行します（使う人の手順は [MCP 連携](mcp.md)）。
+
 ### AI チャットの動作確認
 
 - 確かめ：`npm run chat-check`（にせの Claude Code で、アプリの中のチャットを通しで確かめます）。`npm run chat-check -- --real` は、このパソコンの Claude Code に 1 回だけ頼みます。

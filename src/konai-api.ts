@@ -16,6 +16,7 @@ import type { FillToolStyle } from './core/fill.ts';
 import type { ShapeTool } from './core/tools.ts';
 import type { ItemChange, LibraryImage, LibraryItemMeta, LibraryMime } from './core/library.ts';
 import type { Settings } from './core/settings.ts';
+import type { TryFailure } from './core/aiConnect.ts';
 import type { TemplateSource } from './core/templates.ts';
 import type { ScratchpadCard, ScratchpadFailure } from './core/scratchpadList.ts';
 import type { LivePrefs } from './core/liveSync.ts';
@@ -139,6 +140,15 @@ export interface SettingsFailure {
   ok: false;
   error: string;
 }
+/**
+ * How an AI starts this konai-draw. 'portable': the Windows portable one, which is not to be started so. 'gone': the AppImage was moved or taken away while it is open. `entry`, for an
+ * AppImage: 'held' — `command` is the entry that leads to the AppImage in use; 'taken', 'failed' — something else has
+ * its name, or it could not be written: `command` is the AppImage itself, and a newer one is to be registered anew.
+ */
+export type AiPlace = { state: 'portable' } | { state: 'gone' } | { state: 'ready'; platform: string; command: string; args: string[]; entry: 'held' | 'taken' | 'failed' | null };
+/** What a try came to; `detail`: what the program or the system said, for who is asked for help. */
+export type AiTried = { ok: true; tools: number } | { ok: false; why: TryFailure; detail: string };
+
 /** A settings file picked to take in: its name and what it holds (to be checked by core/settingsExchange.ts). */
 export interface ImportedSettings {
   ok: true;
@@ -381,6 +391,12 @@ export interface KonaiApi {
   settingsExport(content: Record<string, unknown>): Promise<{ ok: true; path: string } | SettingsFailure | null>;
   /** Write settings into a folder the user picks, as that folder's own (konai-draw.settings.json). */
   settingsExportFolder(content: Record<string, unknown>): Promise<{ ok: true; path: string } | SettingsFailure | null>;
+  /** 設定 → AI とつなぐ (main/aiConnect.ts): how this konai-draw is to be started by an AI, the next time too. (Asking makes the lasting entry of an AppImage.) */
+  aiPlace(): Promise<AiPlace>;
+  /** Pick the folder Claude Desktop is to draw in (null: cancelled). */
+  aiFolder(): Promise<string | null>;
+  /** Start konai-draw as an AI does, ask for its tools, and end it. `folder`: one aiFolder gave. */
+  aiTry(folder?: string | null): Promise<AiTried>;
   /** Read a settings file the user picks (null: cancelled). */
   settingsImport(): Promise<ImportedSettings | SettingsFailure | null>;
   libraryChangeMeta(items: { library?: string; folder: string; name: string }[], change: ItemChange): Promise<{ ok: true; changed: number } | LibraryFailure>;

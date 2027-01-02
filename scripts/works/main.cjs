@@ -116,6 +116,7 @@
 //   prefs-late            the preferences asked to be saved as the window closes are written before the app is gone
 //   draw-on               drawn on and on, never a pause: kept all the same, again and again
 //   md-…                  a text being written in the Mermaid editor (scripts/works/mermaidDraft.cjs)
+//   connect…              設定 → AI とつなぐ in an AppImage: its lasting entry (scripts/works/connect.cjs)
 //   recent, recent-after  最近使ったファイル (scripts/works/recent.cjs)
 //   other-case            (Windows) the file named in letters of another case: it is the same file, opened with its changes
 const { app, BrowserWindow, dialog, ipcMain } = require('electron');
@@ -1686,6 +1687,8 @@ app.whenReady().then(async () => {
       // Killed: what was checked is said first.
       gone: async () => { console.log(`END ${failures.length} failed`); await die(); },
     });
+  } else if (step.startsWith('connect')) {
+    await require('./connect.cjs')({ step, win, js, until, waitFor, check, profile, sleep });
   } else if (step === 'settings') {
     await require('./settings.cjs')({ win, js, until, waitFor, check, profile, sleep, problems });
   } else if (step === 'windows') {
