@@ -83,6 +83,11 @@ export interface ElementBase extends ElementStyle {
    * Operations take it where they take an id. Left out when none.
    */
   key?: string;
+  /**
+   * What is a fixed number of px on it — the room round its words, its arrowheads, the gap at its ends — is this many
+   * times as big: a shape, table or line of a Mermaid diagram that was released bigger or smaller. Left out: 1.
+   */
+  pxScale?: number;
 }
 
 /**

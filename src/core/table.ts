@@ -15,8 +15,12 @@ import type { Box, DrawElement, ElementBase, ElementStyle, TableCell, TableEleme
 export const TABLE_PAD_X = 10;
 /** Space between a cell's top or bottom and its text. */
 export const TABLE_PAD_Y = 6;
+/** The space beside the texts of this table's cells. */
+export const tablePadX = (el: Pick<TableElement, 'pxScale'>): number => TABLE_PAD_X * (el.pxScale ?? 1);
 /** A column dragged narrower stops here. */
 export const MIN_COLUMN = 24;
+/** The narrowest a column of this table is made: of one released smaller, as much narrower; and a width as it is kept (whole px; of such a one finer, or its words would break). */
+const columnAs = (el: Pick<TableElement, 'pxScale'>, width: number): number => { const k = Math.min(1, el.pxScale ?? 1); return Math.max(MIN_COLUMN * k, k < 1 ? Math.round(width * 100) / 100 : Math.round(width)); };
 /** A new column is at least this wide, and no wider than NEW_COLUMN_MAX (longer text wraps). */
 export const NEW_COLUMN_MIN = 64;
 export const NEW_COLUMN_MAX = 280;
@@ -77,7 +81,7 @@ export function forgetCellLines(): void {
 }
 
 /** A text's lines wrapped to a column of `width`. The list is shared (see `wrapped`): never changed. */
-function linesIn(text: string, width: number, size: number, family: string, measure: MeasureFn): readonly string[] {
+function linesIn(text: string, width: number, size: number, family: string, pad: number, measure: MeasureFn): readonly string[] {
   // One line that holds nothing to wrap at: nothing to measure, nothing to keep.
   if (text === '') return NO_TEXT;
   let known = wrapped.get(measure);
@@ -85,10 +89,10 @@ function linesIn(text: string, width: number, size: number, family: string, meas
     known = new Map();
     wrapped.set(measure, known);
   }
-  const key = `${size}\n${family}\n${width}\n${text}`;
+  const key = `${size}\n${family}\n${width}\n${pad}\n${text}`;
   let lines = known.get(key);
   if (!lines) {
-    lines = Object.freeze(wrapText(text, Math.max(1, width - TABLE_PAD_X * 2), (line) => measure(line, size, family)));
+    lines = Object.freeze(wrapText(text, Math.max(1, width - pad * 2), (line) => measure(line, size, family)));
     if (known.size >= WRAPPED_MOST) known.clear();
     known.set(key, lines);
   }
@@ -98,13 +102,13 @@ const NO_TEXT: readonly string[] = Object.freeze(['']);
 
 /** A cell's text as it is drawn: wrapped to its column. */
 export function cellLines(el: TableElement, row: number, col: number, measure: MeasureFn): readonly string[] {
-  return linesIn(el.cells[row]?.[col]?.text ?? '', el.columnWidths[col] ?? NEW_COLUMN_MIN, tableFontSize(el), tableFont(el), measure);
+  return linesIn(el.cells[row]?.[col]?.text ?? '', el.columnWidths[col] ?? NEW_COLUMN_MIN, tableFontSize(el), tableFont(el), tablePadX(el), measure);
 }
 
 /** The height a row's tallest cell needs (at least one line). */
 function textHeight(el: TableElement, row: number, measure: MeasureFn): number {
   const lines = Math.max(1, ...el.columnWidths.map((_, col) => cellLines(el, row, col, measure).length));
-  return lines * tableLineHeight(el) + TABLE_PAD_Y * 2;
+  return lines * tableLineHeight(el) + TABLE_PAD_Y * 2 * (el.pxScale ?? 1);
 }
 
 /** A row's height: its least height, or what its text needs when that is more. */
@@ -222,7 +226,7 @@ export function columnBorderAt(el: TableElement, x: number, y: number, tolerance
 /** One column set to a width (at least MIN_COLUMN), the rows fitted again. */
 export function setColumnWidth(el: TableElement, col: number, width: number, measure: MeasureFn): TableElement {
   if (col < 0 || col >= el.columnWidths.length) return el;
-  const columnWidths = el.columnWidths.map((w, i) => (i === col ? Math.max(MIN_COLUMN, Math.round(width)) : w));
+  const columnWidths = el.columnWidths.map((w, i) => (i === col ? columnAs(el, width) : w));
   return fitTable({ ...el, columnWidths }, measure);
 }
 
@@ -230,7 +234,7 @@ export function setColumnWidth(el: TableElement, col: number, width: number, mea
 export function scaleColumns(el: TableElement, width: number, measure: MeasureFn): TableElement {
   const total = sum(el.columnWidths) || 1;
   const k = Math.max(0, width) / total;
-  return fitTable({ ...el, columnWidths: el.columnWidths.map((w) => Math.max(MIN_COLUMN, Math.round(w * k))) }, measure);
+  return fitTable({ ...el, columnWidths: el.columnWidths.map((w) => columnAs(el, w * k)) }, measure);
 }
 
 const emptyCell = (): TableCell => ({ text: '' });
@@ -438,8 +442,8 @@ export function readTable(raw: Readonly<Record<string, unknown>>, base: ElementB
   const widthsIn: readonly unknown[] = Array.isArray(raw.columnWidths) ? raw.columnWidths : [];
   const heightsIn: readonly unknown[] = Array.isArray(raw.rowHeights) ? raw.rowHeights : [];
   const labelSize = typeof raw.labelSize === 'number' && Number.isFinite(raw.labelSize) && raw.labelSize > 0 && raw.labelSize <= 400 ? raw.labelSize : undefined;
-  const oneLine = (labelSize ?? TABLE_FONT_SIZE) * LINE_HEIGHT + TABLE_PAD_Y * 2;
-  const columnWidths = Array.from({ length: cols }, (_, c) => sizeOr(widthsIn[c], NEW_COLUMN_MIN, MIN_COLUMN));
+  const oneLine = (labelSize ?? TABLE_FONT_SIZE) * LINE_HEIGHT + TABLE_PAD_Y * 2 * (base.pxScale ?? 1);
+  const columnWidths = Array.from({ length: cols }, (_, c) => sizeOr(widthsIn[c], NEW_COLUMN_MIN, MIN_COLUMN * Math.min(1, base.pxScale ?? 1)));
   const rowHeights = cells.map((_, r) => sizeOr(heightsIn[r], oneLine, 1));
   return {
     ...base,

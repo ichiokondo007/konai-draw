@@ -59,16 +59,18 @@ module.exports = async function mermaidElement(ctx) {
     // (Words in another colour than their box's line: it is not laid out anew.)
     ['flowchart', { code: `${six[0].code}\n  style api color:#c92a2a`, look: { box: { strokeColor: '#1864ab', backgroundColor: '#a5d8ff', fillStyle: 'hachure' }, line: { strokeColor: '#c92a2a', strokeWidth: 4 } } }],
     ['class', { backgroundColor: '#ffd8a8', strokeColor: '#2b8a3e', strokeWidth: 3 }],
+    // (Made smaller, and bigger.)
+    ['class', { scale: 0.5 }], ['state', { scale: 2 }],
     ['state', { code: 'stateDiagram-v2\n  [*] --> A\n  A --> B : go\n  classDef hot fill:#ff8787,stroke:#c92a2a\n  class A hot\n  classDef night fill:#1b1b4a\n  class B night' }],
   ]) {
-    const el = { ...six.find((e) => e.kind === kind), ...over, x: 60, y: 60 };
+    const { scale = 1, ...look } = over, of = six.find((e) => e.kind === kind), el = { ...of, ...look, x: 60, y: 60, width: of.width * scale, height: of.height * scale };
     // (A frame round it, so that both pictures are cut alike.)
     const round = { ...odd1, x: 0, y: 0, width: el.width + 120, height: el.height + 120 };
     await open('look.konai', JSON.stringify({ ...JSON.parse(sample), elements: [round, el] }));
     await js(`window.__konaiDebug.mermaids.whenLoaded(window.__konaiDebug.state.elements)`);
     const was = await js(`window.__konaiDebug.sceneText()`), done = await js(`window.__konaiDebug.applyOps([{ op: 'mermaid', key: ${JSON.stringify(el.key)}, release: true }]).ok`), now = await js(`window.__konaiDebug.sceneText()`);
     const [full, off, ...more] = await js(`(async () => { const out = async (text, format) => window.__konaiDebug.exportDrawing(text, { format, scale: 1 }), a = ${JSON.stringify(was)}, b = ${JSON.stringify(now)}; return window.__same({ out: await out(a, 'svg') }, { out: await out(b, 'svg') }, 16); })()`);
-    check(`mermaid elements: ${kind}: released, it is the same picture`, done && full > 60 && off / full < 0.06, JSON.stringify([done, full, off, more]));
+    check(`mermaid elements: ${kind}${scale === 1 ? '' : ` × ${scale}`}: released, it is the same picture`, done && full > 60 && off / full < 0.06, JSON.stringify([done, full, off, more]));
   }
 
   // ---- Texts that cannot be drawn, and one that asks for a theme ----
@@ -340,6 +342,37 @@ module.exports = async function mermaidElement(ctx) {
       await js(`document.getElementById('canvas').focus()`);
       await undo(1);
       check(`release: ${el.kind}: one Ctrl+Z brings the diagram back`, JSON.stringify(await els()) === JSON.stringify(all) && await js(`window.__konaiDebug.state.kinds.length`) === 0);
+    }
+    // Made smaller or bigger first: as big as it was seen — its words, and on as many lines as at 1:1 (measured here by the canvas).
+    const sceneText = () => js(`window.__konaiDebug.sceneText()`);
+    /** The lines of words in a picture of a drawing, and how big each is. (An export takes the window's drawing away: last of all.) */
+    const wordsIn = (text) => js(`(async () => { const out = await window.__konaiDebug.exportDrawing(${JSON.stringify(text)}, { format: 'svg' });
+      return [...new DOMParser().parseFromString(out.svg, 'image/svg+xml').querySelectorAll('text')].map((t) => [t.textContent, parseFloat(t.getAttribute('font-size'))]); })()`);
+    const biggest = (words) => Math.max(...words.map(([, size]) => size)), corner = (list) => [Math.min(...list.map((e) => e.x)), Math.min(...list.map((e) => e.y))];
+    for (const { kind, code, key: name } of six) {
+      // (As one is placed now, its words 20 big.)
+      const [made] = JSON.parse(await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(JSON.stringify({ ...JSON.parse(sample), elements: [] }))}, ${JSON.stringify([{ op: 'mermaid', key: name, text: code, x: 0, y: 0 }])})`)).elements;
+      const one = {};
+      for (const k of [1, 0.5, 2]) {
+        await open(`scaled-${kind}-${k}.konai`, JSON.stringify({ ...JSON.parse(sample), elements: [{ ...made, width: made.width * k, height: made.height * k }] }));
+        await js(`window.__konaiDebug.mermaids.whenLoaded(window.__konaiDebug.state.elements)`);
+        const was = await els(), before = await sceneText(), look = () => js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: 340, scrollY: 120 }; })()`);
+        await look();
+        await shot(`scaled-${kind}-${k}-before.png`);
+        await release(was[0], 0);
+        await until(`${kind} × ${k} to be released`, `!window.__konaiDebug.state.elements.some((e) => e.type === 'mermaid')`);
+        await look();
+        await shot(`scaled-${kind}-${k}-after.png`);
+        const now = await els(), after = await sceneText();
+        await js(`document.getElementById('canvas').focus()`);
+        await undo(1);
+        check(`release: ${kind} × ${k}: one Ctrl+Z brings the diagram back as big as it was`, JSON.stringify(await els()) === JSON.stringify(was));
+        const seen = await wordsIn(before), words = await wordsIn(after), [left, top] = corner(now);
+        if (k === 1) { Object.assign(one, { words, left, top }); continue; }
+        // (A diagram's own picture is drawn k times as big: its words say their size at 1:1.)
+        check(`release: ${kind} × ${k}: its words as big as they were seen, on the lines they are on at 1:1, its top left where the diagram's was`, words.length > 2 && words.length === one.words.length && words.every(([t, size], i) => t === one.words[i][0] && Math.abs(size - one.words[i][1] * k) < 0.11)
+          && Math.abs(biggest(words) - biggest(seen) * k) < 0.11 && Math.abs(left - one.left * k) < 1 && Math.abs(top - one.top * k) < 1, JSON.stringify([words, seen, left, top, one]).slice(0, 1500));
+      }
     }
     // Wider than the window once it is laid out konai's way, a line from outside tied to it: all of it is shown, the line named.
     const base = { ...odd.elements[0], code: undefined, kind: undefined, naturalWidth: undefined, naturalHeight: undefined };

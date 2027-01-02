@@ -10,9 +10,10 @@ import { DEFAULT_FONT } from './fonts.ts';
 import { fitToBox } from './hit.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels, labelBoxes, labelsFit } from './labels.ts';
 import type { LabeledElement } from './labels.ts';
+import { MAX_CORNER_RADIUS, MAX_PX_SCALE, readCornerRadius } from './look.ts';
 import { lineWords } from './mermaidElement.ts';
 import { TABLE_FONT_SIZE, TABLE_PAD_X, fitTable } from './table.ts';
-import type { DrawElement } from './types.ts';
+import type { DrawElement, LinearElement } from './types.ts';
 
 /** A corner's words to the element's own size (labels.ts): a frame's title. */
 const TITLE_WORDS = 0.7;
@@ -76,4 +77,27 @@ function titled(frame: LabeledElement, size: number, k: number, measure: Measure
   const full = sizedAs(frame, Math.round((size / TITLE_WORDS) * 100) / 100, DEFAULT_LABEL_SIZE), title = linesIn(full, measure) <= lines ? full : sizedAs(frame, size, DEFAULT_LABEL_SIZE);
   const up = Math.max(0, titleRoom(Object.keys(frame.labels ?? {}), title.labelSize) - room);
   return { ...title, y: title.y - up, height: title.height + up };
+}
+
+/**
+ * `elements` — as the diagram is released at 1:1 — all of it `k` times as big, as the diagram was seen: places, boxes,
+ * words, heads, and the room round them (pxScale), so that the words break where they did. Only the lines' widths are
+ * those given already (a diagram's are thinner when it is made smaller, not thicker when it is made bigger).
+ */
+export function madeSized(elements: readonly DrawElement[], k: number): DrawElement[] {
+  if (k === 1) return [...elements];
+  const words = (size: number): { labelSize: number } => ({ labelSize: size * k });
+  return updateBoundArrows(elements.map((el): DrawElement => {
+    const from = bounds(el), to = fitToBox(el, from, { x: from.x * k, y: from.y * k, width: from.width * k, height: from.height * k });
+    const corner = 'cornerRadius' in to && to.cornerRadius !== undefined ? { cornerRadius: readCornerRadius(Math.min(MAX_CORNER_RADIUS, to.cornerRadius * k)) } : {}, px = { ...corner, pxScale: Math.min(MAX_PX_SCALE, k) };
+    if (to.type === 'text' && el.type === 'text') return { ...to, fontSize: el.fontSize * k, width: el.width * k, height: el.height * k };
+    if (to.type === 'table') {
+      const { rowMinHeights: least, ...table } = to;
+      const columnWidths = to.columnWidths.map((w) => w * k), rowHeights = to.rowHeights.map((h) => h * k), sum = (list: readonly number[]): number => list.reduce((a, b) => a + b, 0);
+      // (Least heights are whole px.)
+      return { ...table, ...px, ...words(to.labelSize ?? TABLE_FONT_SIZE), columnWidths, rowHeights, width: sum(columnWidths), height: sum(rowHeights), ...(least ? { rowMinHeights: least.map((h) => (h > 0 ? Math.max(1, Math.floor(h * k)) : 0)) } : {}) };
+    }
+    if (isLinear(to)) return { ...to, ...px, ...(to.label ? words(to.labelSize ?? DEFAULT_LINE_LABEL_SIZE) : {}) } satisfies LinearElement;
+    return canHoldLabels(to) ? { ...to, ...px, ...(to.labels ? words(to.labelSize ?? DEFAULT_LABEL_SIZE) : {}) } : to;
+  }));
 }

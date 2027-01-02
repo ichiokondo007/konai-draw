@@ -26,7 +26,7 @@ import { readMermaid } from './mermaidElement.ts';
 import { inkOn } from './warnings.ts';
 import { isThemeId } from './theme.ts';
 import { readKinds } from './kinds.ts';
-import { hasCorners, hasFill, readCornerRadius, readFillAngle, readFillDensity } from './look.ts';
+import { MAX_PX_SCALE, hasCorners, hasFill, readCornerRadius, readFillAngle, readFillDensity } from './look.ts';
 import { isPortId, readPorts } from './ports.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, FlowDirection, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
 
@@ -147,6 +147,10 @@ function cleanElement(raw: unknown, seen: Set<string>): DrawElement | null {
   return { ...el, key: raw.key };
 }
 
+const HAS_FIXED_PX: readonly ElementType[] = ['rectangle', 'diamond', 'ellipse', 'freeshape', 'line', 'arrow', 'table'];
+/** How many times as big the fixed px on it are (ElementBase.pxScale): of what has words, arrowheads or cells. */
+const readPxScale = (type: ElementType, v: unknown): { pxScale?: number } => (typeof v === 'number' && v > 0 && v <= MAX_PX_SCALE && v !== 1 && HAS_FIXED_PX.includes(type) ? { pxScale: v } : {});
+
 function cleanElementBody(raw: unknown): DrawElement | null {
   if (!isRecord(raw) || !isElementType(raw.type)) return null;
   const type = raw.type;
@@ -183,6 +187,7 @@ function cleanElementBody(raw: unknown): DrawElement | null {
     ...(density === undefined ? {} : { fillDensity: density }),
     ...(angle === undefined ? {} : { fillAngle: angle }),
     opacity: opacity >= 0 && opacity <= 100 ? opacity : DEFAULT_STYLE.opacity,
+    ...readPxScale(type, raw.pxScale),
   };
   if (type === 'freeshape') {
     // Closed by its type: an end repeating the start is dropped, and it needs three points to have an inside.
