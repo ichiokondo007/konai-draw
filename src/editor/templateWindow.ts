@@ -13,8 +13,6 @@ import type { Template, TemplateSlot } from '../core/templates.ts';
 import { builtinTemplates } from '../core/builtinTemplates.ts';
 import { isKey } from '../core/scene.ts';
 import { parseTagText } from '../core/library.ts';
-import { unionOuterBounds } from '../core/rotate.ts';
-import { toScene } from '../core/view.ts';
 import type { DrawElement } from '../core/types.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
@@ -193,13 +191,9 @@ export function installTemplateWindow(editor: Editor): void {
       fill[key] = `picked:${key}`;
     }
     const empty = !state.elements.length;
-    // In a drawing that holds things it goes where the person is looking: its middle on the middle of the view.
-    const box = unionOuterBounds(t.elements);
-    // (Left to right, the middle of what no panel lies over: so the view need not move to show it.)
-    const [cx, cy] = toScene(state.view, box ? editor.freeMiddle(box.width * state.view.zoom) : canvas.clientWidth / 2, canvas.clientHeight / 2);
+    // In a drawing that holds things it goes right of them, as the operation puts it.
     const prefix = empty ? null : freePrefix(t);
-    const at = empty || !box ? {} : { x: Math.round(cx - box.width / 2), y: Math.round(cy - box.height / 2) };
-    const r = editor.applyOps([{ op: 'template', id: t.id, ...at, ...(prefix ? { prefix } : {}), ...(Object.keys(fill).length ? { fill } : {}) }], Object.keys(icons).length ? { icons } : {});
+    const r = editor.applyOps([{ op: 'template', id: t.id, ...(prefix ? { prefix } : {}), ...(Object.keys(fill).length ? { fill } : {}) }], Object.keys(icons).length ? { icons } : {});
     if (!r.ok) return say(`置けませんでした: ${plainReason(r.error)}`);
     close();
     if (empty) editor.fitToScene(true);

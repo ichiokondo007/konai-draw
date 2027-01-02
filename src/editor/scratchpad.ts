@@ -4,6 +4,7 @@
 // there in every drawing and after the app is started again (src/main/scratchpadFiles.ts keeps one file each).
 // The page holds the list alone — each item's id and small picture (core/scratchpadList.ts); an item's contents
 // are read when it is placed, and let go of after.
+import { copiedKinds } from '../core/kindCopies.ts';
 import { readScratchpadItem, scratchpadCopies, scratchpadErrorText, scratchpadId, scratchpadText, MAX_SCRATCHPAD_ITEMS } from '../core/scratchpad.ts';
 import { createScratchpadList } from '../core/scratchpadList.ts';
 import type { ScratchpadCard, ScratchpadFailure, ScratchpadStore } from '../core/scratchpadList.ts';
@@ -133,7 +134,7 @@ export function installScratchpad(editor: Editor): void {
 
   async function keep() {
     const chosen = editor.selected();
-    const text = scratchpadText(chosen, state.elements, images.files());
+    const text = scratchpadText(chosen, state.elements, images.files(), state.kinds);
     if (text === null) return;
     const thumb = await Promise.resolve().then(() => editor.pictureOf(chosen, 'transparent', THUMB_SIDE)).catch(() => null);
     const res = await working(list.add(text, thumb));
@@ -159,7 +160,10 @@ export function installScratchpad(editor: Editor): void {
     if (!item) return editor.toast(scratchpadErrorText('unreadable'));
     if (editor.action) return;
     for (const [fileId, entry] of Object.entries(item.files)) images.add(fileId, entry);
-    const placed = scratchpadCopies(item, toScene(state.view, ...editor.screenCenter()), editingChain(state.elements, state.editingGroupId));
+    const copies = scratchpadCopies(item, toScene(state.view, ...editor.screenCenter()), editingChain(state.elements, state.editingGroupId));
+    // A diagram kept whole is a diagram of its own here.
+    const { copies: placed, kinds } = copiedKinds(item.elements, copies, item.kinds ?? [], state.elements, state.kinds);
+    state.kinds = kinds;
     editor.setElements([...state.elements, ...placed]);
     editor.setTool('selection');
     editor.select(placed.map((el) => el.id));

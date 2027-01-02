@@ -29,7 +29,7 @@
 
 ソースは TypeScript です。`npm run build` で esbuild がまとめ、`out/` に出力します（Git には入れません）。型の検査は `tsc` で行います（`npm run typecheck`）。
 
-- `src/core/*.ts` 画面に依存しないロジック（要素、当たり判定、回転、接続線、重なり順、履歴、ファイル形式、表示変換、画像、クリップボード、フォント、文字の折り返しと付箋、ぼかし、ブロック矢印、自由図形、蛍光ペン、塗りつぶし、操作の窓口（`ops.ts`）、素材ライブラリのメタデータ・パス・絞り込み・並び順、設定（`settings.ts`）、テーマ（`theme.ts`）、設定の受け渡し（`settingsExchange.ts`）、図の型（`kinds.ts`・`kindBase.ts`・`kindFishbone.ts`・`kindJson.ts`・`kindScreens.ts`・`kindText.ts`・`mermaidKinds.ts`）、テンプレート（`templates.ts`・`builtinTemplates.ts`））と型（`src/core/types.ts`）。`tests/` で検証します。
+- `src/core/*.ts` 画面に依存しないロジック（要素、当たり判定、回転、接続線、重なり順、履歴、ファイル形式、表示変換、画像、クリップボード、フォント、文字の折り返しと付箋、ぼかし、ブロック矢印、自由図形、蛍光ペン、塗りつぶし、操作の窓口（`ops.ts`）、素材ライブラリのメタデータ・パス・絞り込み・並び順、設定（`settings.ts`）、テーマ（`theme.ts`）、設定の受け渡し（`settingsExchange.ts`）、図の型（`kinds.ts`・`kindBase.ts`・`kindFishbone.ts`・`kindJson.ts`・`kindScreens.ts`・`kindText.ts`・`mermaidKinds.ts`。今の図から中身を読む `kindHeld.ts`、作り直す `kindRemake.ts`、写しを別の図にする `kindCopies.ts`、名前の `kindNames.ts`）、テンプレート（`templates.ts`・`builtinTemplates.ts`））と型（`src/core/types.ts`）。`tests/` で検証します。
 - `src/render.ts`、`src/render/*.ts` rough.js を使った描画（文字・ぼかし・選択枠などを `src/render/` に分けています）。
 - `src/app.ts` 入口。エディタを作り、各モジュールを組み込み、起動処理をします。
 - `src/editor/*.ts` エディタ本体。`src/editor/editor.ts` が状態と共通の操作を持ち、ほかのモジュール（`panel.ts`、`text.ts`、`pointer.ts`、`commands.ts`、`files.ts`、`images.ts`、`contextMenu.ts`、`keyboard.ts`、`tooltips.ts`、`library.ts`、`chat.ts` など）がスタイルパネル、文字と付箋の入力、ポインタ、コマンド、ファイル、画像とクリップボード、右クリックメニュー、キー操作、ツールチップ、素材ライブラリのドロワー、AI チャットのドロワーを受け持ちます。`scratchpad.ts` はスクラッチパッド（素材のドロワーのいちばん上。ファイルの読み書きは `src/main/scratchpadFiles.ts`、純粋な部分は `src/core/scratchpad.ts` と `src/core/scratchpadList.ts`）。

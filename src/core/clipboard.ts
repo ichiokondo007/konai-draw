@@ -11,18 +11,20 @@ import { reform } from './freeshapeForm.ts';
 import { withRoute } from './route.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
 import { mermaidStyle, pickedMermaid, shownMermaid, withMermaidStyle, wordsShown } from './mermaidLook.ts';
+import { readKinds } from './kindBase.ts';
+import type { KindRecord } from './kindBase.ts';
 import type { DrawElement, ElementType, Files, Point, StyleProp, StylePatch } from './types.ts';
 
 export const CLIPBOARD_TYPE = 'konai-draw/clipboard';
 const CLIPBOARD_VERSION = 1;
 
-/** Clipboard text for the elements, carrying the pictures they use. */
-export function makeClipboard(elements: readonly DrawElement[], files: Files): string {
-  return JSON.stringify({ type: CLIPBOARD_TYPE, version: CLIPBOARD_VERSION, elements, files: pruneFiles(files, elements) });
+/** Clipboard text for the elements, carrying the pictures they use, and the diagrams that lie whole in them (see kindCopies.ts). */
+export function makeClipboard(elements: readonly DrawElement[], files: Files, kinds: readonly KindRecord[] = []): string {
+  return JSON.stringify({ type: CLIPBOARD_TYPE, version: CLIPBOARD_VERSION, elements, files: pruneFiles(files, elements), ...(kinds.length ? { kinds } : {}) });
 }
 
 /** The elements and pictures in clipboard text, checked like a file; null when it is not ours or holds nothing. */
-export function readClipboard(text: string): { elements: DrawElement[]; files: Files } | null {
+export function readClipboard(text: string): { elements: DrawElement[]; files: Files; kinds?: KindRecord[] } | null {
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -32,7 +34,8 @@ export function readClipboard(text: string): { elements: DrawElement[]; files: F
   if (!isRecord(data) || data.type !== CLIPBOARD_TYPE || !Array.isArray(data.elements)) return null;
   const read = parse(JSON.stringify({ type: FILE_TYPE, elements: data.elements, files: data.files }));
   if (!read.ok || !read.elements.length) return null;
-  return { elements: read.elements, files: read.files };
+  const kinds = readKinds(data.kinds);
+  return { elements: read.elements, files: read.files, ...(kinds.length ? { kinds } : {}) };
 }
 
 /** Copies centred on `center` as a group, each with a new id and seed and no key; notes are dated `now` (see datedNow). */

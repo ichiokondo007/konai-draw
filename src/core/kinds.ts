@@ -13,7 +13,7 @@ import { isKey } from './scene.ts';
 import { isShapeName } from './shapes.ts';
 import type { DrawElement } from './types.ts';
 
-import { KindError, aKey, dropStale, entries, freeOrigin, isFields, isKindName, number, placeAt, text, widthOf, withForm } from './kindBase.ts';
+import { KindError, aKey, dropStale, entries, fitTable, freeOrigin, isFields, isKindName, number, placeAt, text, widthOf, withForm } from './kindBase.ts';
 import type { Fields, KindHost, KindRecord } from './kindBase.ts';
 import { applyFishbone } from './kindFishbone.ts';
 import { applyJson } from './kindJson.ts';
@@ -213,7 +213,7 @@ const countOf = (v: unknown): '1' | 'n' | undefined => {
   return w === '1' || w === 'one' || w === '0..1' || w === '1..1' ? '1' : w === 'n' || w === 'm' || w === '*' || w === 'many' || w === '多' || w === '0..*' || w === '1..*' || w === '0..n' || w === '1..n' ? 'n' : undefined;
 };
 /** A relation's kind as written (1-n, 1:N, one-to-many…) as 1-1, 1-n, n-1 or n-n. */
-function relationKind(v: string): string | undefined {
+export function relationKind(v: string): string | undefined {
   const m = /^\s*([^\s:\-]+)\s*(?:[:\-]|-?to-?)\s*([^\s:\-]+)\s*$/i.exec(v);
   const a = m ? countOf(m[1]) : undefined, b = m ? countOf(m[2]) : undefined;
   return a && b ? `${a}-${b}` : undefined;
@@ -222,7 +222,12 @@ const ER_EXAMPLE = '{op:"er", tables:[{key:"customer", name:"Customer", columns:
 const CARDINALITY: Readonly<Record<string, string>> = { '1-1': '1 : 1', '1-n': '1 : 多', 'n-1': '多 : 1', 'n-n': '多 : 多' };
 const DIRECTIONS: readonly string[] = ['TB', 'LR', 'BT', 'RL'];
 
-function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+/** A relation's end: the table, and the row there its column stands in (0: a table drawn by its name alone). */
+interface ErEnd { table: string; row: number }
+/** An er as it is written, read: its tables with their columns, and every relation (those a column's fk says too). `keyed`: the drawing's things, for a table it does not write. */
+export function readEr(given: Fields, keyed: (key: string) => DrawElement | undefined): { spec: Fields; name: string; keep: boolean; x0?: number; y0?: number
+  tables: { key: string; name: string; columns: { name: string; type?: string; pk: boolean; fk?: string; refers: boolean }[] }[]
+  relations: { from: ErEnd; to: ErEnd; kind?: string; label?: string; key?: string }[] } {
   // entities is another word for tables.
   const { entities, ...rest } = given;
   if (entities !== undefined && given.tables !== undefined) throw new KindError('entities and tables say the same thing: write tables only');
@@ -263,7 +268,7 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
   const columnsOf = (key: string): { name: string; pk: boolean }[] | null => {
     const t = tables.find((x) => x.key === key);
     if (t) return t.columns.map((c) => ({ name: c.name, pk: c.pk }));
-    const el = host.keyed(key);
+    const el = keyed(key);
     return el?.type === 'table' ? el.cells.slice(1).map((r) => ({ name: r[0]?.text ?? '', pk: r[0]?.bold === true })) : null;
   };
   /**
@@ -293,7 +298,7 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
       return { table: key, row: at + 1 };
     }
     // A table of the drawing that this call does not write: found by its rows' words.
-    const el = host.keyed(key);
+    const el = keyed(key);
     if (!el || el.type !== 'table') throw new KindError(`${path}: no table ${key} (the tables: ${tables.map((x) => x.key).join(', ')})`);
     const row = el.cells.findIndex((r, i) => i > 0 && r[0]?.text === col);
     if (row < 0) throw new KindError(`${path}: no column ${col} in ${key} (its columns: ${el.cells.slice(1).map((r) => r[0]?.text ?? '').join(', ')})`);
@@ -320,7 +325,11 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
     if (c.fk === undefined || relations.some((r) => [r.from, r.to].some((end) => end.table === t.key && end.row === j + 1))) continue;
     relations.push({ from: { table: t.key, row: j + 1 }, to: column(c.fk, `tables[${i}].columns[${j}].fk`), kind: 'n-1', label: undefined, key: undefined });
   }
-  const x0 = number(raw.x, 'x'), y0 = number(raw.y, 'y');
+  return { spec: related, name, keep, x0: number(raw.x, 'x'), y0: number(raw.y, 'y'), tables, relations };
+}
+
+function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+  const { spec: raw, name, keep, x0, y0, tables, relations } = readEr(given, (k) => host.keyed(k));
 
   // The tables: made, or their rows and cells brought to what is written.
   const fresh: string[] = [];
@@ -335,16 +344,15 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
       host.run({ op: 'create', element: { type: 'table', key: t.key, x: 0, y: 0, rows } }, path);
       fresh.push(t.key);
     } else {
-      for (let n = was.columnWidths.length; n < rows[0].length; n++) host.run({ op: 'tableInsert', id: t.key, col: n }, path);
-      for (let n = was.columnWidths.length; n > rows[0].length; n--) host.run({ op: 'tableDelete', id: t.key, col: n - 1 }, path);
-      for (let n = was.cells.length; n < rows.length; n++) host.run({ op: 'tableInsert', id: t.key, row: n }, path);
-      for (let n = was.cells.length; n > rows.length; n--) host.run({ op: 'tableDelete', id: t.key, row: n - 1 }, path);
+      fitTable(host, t.key, path, rows, 2);
     }
     // The words, and how a key column is told: the table's own key bold, one that refers elsewhere slanted.
     const now = host.keyed(t.key);
     const cells: Record<string, unknown>[] = [];
     if (now?.type === 'table') {
       rows.forEach((row, r) => row.forEach((words, c) => {
+        // (Words a person wrote in the header beside the name stay.)
+        if (r === 0 && c === 1 && now.cells[0]?.[1]?.text) return;
         const cell = now.cells[r]?.[c], col = r > 0 && c === 0 ? t.columns[r - 1] : undefined;
         const bold = col ? col.pk : undefined, italic = col ? col.refers || relations.some((x) => x.from.table === t.key && x.from.row === r && !col.pk) : undefined;
         if (!cell || cell.text !== words || (bold !== undefined && (cell.bold ?? false) !== bold) || (italic !== undefined && (cell.italic ?? false) !== italic)) {
@@ -424,7 +432,7 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
     made.push(key);
   }
   dropStale(host, before, made, 'er');
-  const { op: _op, ...spec } = related;
+  const { op: _op, ...spec } = raw;
   return { key: name, kind: 'er', spec, made };
 }
 
@@ -438,7 +446,10 @@ const SWIMLANE_EXAMPLE = '{op:"swimlane", lanes:[{key:"sales", label:"Sales"}, {
 /** A lane's title room and the room round its steps; between steps along the flow, and across it. */
 const LANE = { title: 34, pad: 28, along: 90, across: 28 } as const;
 
-function applySwimlane(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+/** A swimlane as it is written, read: each step's lane and each edge's ends by their keys. */
+export function readSwimlane(given: Fields): { raw: Fields; down: boolean; x0?: number; y0?: number
+  lanes: { key: string; label: string; style?: unknown }[]; steps: { key: string; label: string; lane: string; shape?: string; style?: unknown }[]
+  edges: { from: string; to: string; label?: string; key?: string; style?: unknown }[] } {
   // nodes is another word for steps.
   const { nodes, ...unnamed } = given;
   const raw: Fields = nodes === undefined || given.steps !== undefined ? given : { ...unnamed, steps: nodes };
@@ -465,7 +476,11 @@ function applySwimlane(given: Fields, host: KindHost, before: KindRecord | undef
   });
   const down = raw.direction === 'TB';
   if (raw.direction !== undefined && raw.direction !== 'LR' && raw.direction !== 'TB') throw new KindError('direction must be LR (lanes one under the other, the flow to the right) or TB');
-  const x0 = number(raw.x, 'x'), y0 = number(raw.y, 'y');
+  return { raw, down, x0: number(raw.x, 'x'), y0: number(raw.y, 'y'), lanes, steps, edges };
+}
+
+function applySwimlane(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+  const { raw, down, x0, y0, lanes, steps, edges } = readSwimlane(given);
 
   // The steps' boxes: made where they are not there, their words set where they are.
   const made: string[] = [];

@@ -19,7 +19,7 @@ const PART_FIELDS = ['type', 'key', 'label', 'items', 'parts', 'placeholder', 'v
 const MANUAL_FIELDS = ['op', 'key', 'title', 'steps', 'x', 'y'];
 const STEP_FIELDS = ['key', 'title', 'text', 'caution', 'note', 'screen'];
 const PART_TYPES = ['heading', 'text', 'input', 'textarea', 'select', 'checkbox', 'radio', 'button', 'link', 'image', 'list', 'table', 'tabs', 'nav', 'card', 'row', 'divider', 'space'] as const;
-type PartType = typeof PART_TYPES[number];
+export type PartType = typeof PART_TYPES[number];
 /** Other words for a part's type, as they are written elsewhere. */
 const PART_WORDS: Readonly<Record<string, PartType>> = {
   title: 'heading', h1: 'heading', h2: 'heading', header: 'nav', navbar: 'nav', appbar: 'nav', menu: 'nav', footer: 'nav', toolbar: 'nav', paragraph: 'text', label: 'text', p: 'text',
@@ -32,7 +32,7 @@ const WIDE: Readonly<Record<string, number>> = { desktop: 640, tablet: 480, phon
 const UI = { pad: 16, gap: 12, title: 40, apart: 150, heading: 22, words: 14, label: 13, field: 36, button: 38 } as const;
 const hasJapanese = (v: unknown): boolean => /[\u3040-\u30ff\u4e00-\u9fff]/.test(JSON.stringify(v) ?? '');
 
-interface Part { type: PartType; key?: string; label: string; raw: Fields; path: string }
+export interface Part { type: PartType; key?: string; label: string; raw: Fields; path: string }
 /** What a screen's drawing knows as it goes: the keys it made, its parts' boxes (by the name a link calls them), every box laid. */
 interface Laid { host: KindHost; made: string[]; screen: string; count: number; named: Map<string, { key: string; box: Box }>; boxes: Box[]; japanese: boolean; seen: Set<string>; narrow?: boolean }
 
@@ -49,14 +49,14 @@ function balanced(host: KindHost, words: string, size: number, width: number): s
   }
   return best;
 }
-const strings = (v: unknown, path: string): string[] => {
+export const strings = (v: unknown, path: string): string[] => {
   if (v === undefined) return [];
   if (!Array.isArray(v)) throw new KindError(`${path} must be a list of texts`);
   return v.map((x: unknown, i) => (typeof x === 'string' ? x : typeof x === 'number' ? String(x) : isFields(x) && typeof (x.label ?? x.text ?? x.title) === 'string' ? String(x.label ?? x.text ?? x.title) : (() => { throw new KindError(`${path}[${i}] must be a text`); })()));
 };
 
 /** A part as written: its words alone (a text), or {type, label?, …}; other words for its fields brought to one. */
-function readPart(v: unknown, path: string): Part {
+export function readPart(v: unknown, path: string): Part {
   if (typeof v === 'string') return { type: 'text', label: v, raw: {}, path };
   if (!isFields(v)) throw new KindError(`${path} must be a text, or a part: {type:"button", label:"Save"}`);
   const { text: words, title, name, children, options, ...rest } = v;
@@ -135,7 +135,7 @@ function layPart(laid: Laid, part: Part, x: number, y: number, width: number): n
       const mark = 18;
       clear(host, key, [part.type === 'radio' ? 'ellipse' : 'rectangle'], path);
       made.push(key);
-      putBox(host, key, path, { x, y: y + 1, width: mark, height: mark, type: part.type === 'radio' ? 'ellipse' : 'rectangle', ...(part.type === 'radio' ? {} : { cornerRadius: 3 }), style: raw.checked === true ? { backgroundColor: 'skyBlue.4', fillStyle: 'solid', strokeWidth: 1 } : { strokeWidth: 1 } });
+      putBox(host, key, path, { bare: true, x, y: y + 1, width: mark, height: mark, type: part.type === 'radio' ? 'ellipse' : 'rectangle', ...(part.type === 'radio' ? {} : { cornerRadius: 3 }), style: raw.checked === true ? { backgroundColor: 'skyBlue.4', fillStyle: 'solid', strokeWidth: 1 } : { strokeWidth: 1 } });
       const got = words(sub(key, 'label', path), wrapped(host, part.label || ' ', UI.words, width - mark - 8), UI.words, { x: x + mark + 8, y });
       const height = Math.max(mark + 2, got.height);
       note({ x, y, width: mark + 8 + got.width, height });
@@ -210,7 +210,7 @@ function layPart(laid: Laid, part: Part, x: number, y: number, width: number): n
         return Math.max(...parts.map((p, i) => layPart(laid, p, Math.round(x + i * (each + UI.gap)), y, Math.round(each))));
       }
       // A card: a frame made first (behind what it holds), then fitted to its parts.
-      box(key, { x, y, width, height: 60 }, { cornerRadius: 8, style: stress ?? { strokeWidth: 1 } });
+      box(key, { x, y, width, height: 60 }, { bare: true, cornerRadius: 8, style: stress ?? { strokeWidth: 1 } });
       let top = y + 12;
       if (part.label) top += words(sub(key, 'title', path), wrapped(host, part.label, 15, width - 24), 15, { x: x + 12, y: top }).height + 8;
       for (const p of parts) top += layPart(laid, p, x + 12, top, width - 24) + UI.gap;
@@ -237,9 +237,9 @@ function layPart(laid: Laid, part: Part, x: number, y: number, width: number): n
   }
 }
 
-interface ScreenSpec { key: string; title: string; device: string; width: number; parts: Part[]; path: string }
+export interface ScreenSpec { key: string; title: string; device: string; width: number; parts: Part[]; path: string }
 /** A screen as written: {key?, title?, device?, width?, parts}. */
-function readScreen(v: unknown, path: string, fallbackKey: string, fallbackWidth?: (device: string) => number): ScreenSpec {
+export function readScreen(v: unknown, path: string, fallbackKey: string, fallbackWidth?: (device: string) => number): ScreenSpec {
   if (!isFields(v)) throw new KindError(`${path} must be a screen: {title, parts:[…]}`);
   const { name, children, ...rest } = v;
   const raw: Record<string, unknown> = { ...rest };
@@ -262,7 +262,7 @@ function layScreen(host: KindHost, made: string[], s: ScreenSpec, x: number, y: 
   const before = made.length;
   // The frame first (behind its parts), fitted to them afterwards.
   clear(host, s.key, ['rectangle'], s.path);
-  putBox(host, s.key, s.path, { x, y, width: s.width, height: 120, cornerRadius: s.device === 'phone' ? 24 : 6, style: { strokeWidth: 2 } });
+  putBox(host, s.key, s.path, { bare: true, x, y, width: s.width, height: 120, cornerRadius: s.device === 'phone' ? 24 : 6, style: { strokeWidth: 2 } });
   made.push(s.key);
   let top = y + UI.pad;
   if (s.title) {
@@ -288,13 +288,17 @@ function layScreen(host: KindHost, made: string[], s: ScreenSpec, x: number, y: 
   const frame = host.keyed(s.key), group = frame?.groupIds?.[0];
   const together = group !== undefined && mine.every((k) => host.keyed(k)?.groupIds?.includes(group));
   if (!together && mine.length > 1) {
+    // (What a person put into the screen's group stays in it.)
+    const more = group === undefined ? [] : host.all().filter((el) => el.groupIds?.includes(group) && !mine.some((k) => host.keyed(k) === el)).map((el) => el.id);
     if (group !== undefined) host.run({ op: 'ungroup', ids: [s.key] }, s.path);
-    host.run({ op: 'group', ids: mine }, s.path);
+    host.run({ op: 'group', ids: [...mine, ...more] }, s.path);
   }
   return { box: { x, y, width: s.width, height }, named: laid.named, boxes: laid.boxes };
 }
 
-export function applyWireframe(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+interface LinkSpec { from: string; to: string; label: string; key?: string; path: string }
+/** A wireframe as it is written, read: its screens, and its links as they are written. */
+export function readWireframe(given: Fields): { raw: Fields; name: string; screens: ScreenSpec[]; links: LinkSpec[] } {
   // pages is another word for screens; transitions, flows, edges for links.
   const raw: Record<string, unknown> = { ...given };
   for (const [other, name] of [['pages', 'screens'], ['views', 'screens'], ['transitions', 'links'], ['flows', 'links'], ['edges', 'links'], ['children', 'parts'], ['name', 'title']] as const) {
@@ -311,15 +315,20 @@ export function applyWireframe(given: Fields, host: KindHost, before: KindRecord
   if (list.length > 12) throw new KindError('a wireframe has at most 12 screens');
   const screens = list.map((v, i) => readScreen(isFields(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) : v, `screens[${i}]`, `screen${i + 1}`));
   if (new Set(screens.map((s) => s.key)).size !== screens.length) throw new KindError('screens: a key is written twice');
-  const japanese = hasJapanese(raw);
-  const x0 = number(raw.x, 'x'), y0 = number(raw.y, 'y');
   if (raw.links !== undefined && !Array.isArray(raw.links)) throw new KindError('links must be a list: [{from:"screen.part", to:"screen", label?}]');
-  const links = (Array.isArray(raw.links) ? raw.links : []).map((l: unknown, i) => {
+  const links = (Array.isArray(raw.links) ? raw.links : []).map((l: unknown, i): LinkSpec => {
     if (!isFields(l)) throw new KindError(`links[${i}] must be {from, to, label?}`);
     const bad = Object.keys(l).find((k) => !LINK_FIELDS.includes(k));
     if (bad !== undefined) throw new KindError(`links[${i}].${bad}: not a field of a link (${LINK_FIELDS.join(', ')})`);
     return { from: text(l.from, `links[${i}].from`, true) ?? '', to: text(l.to, `links[${i}].to`, true) ?? '', label: text(l.label, `links[${i}].label`) ?? '', key: l.key === undefined ? undefined : aKey(l.key, `links[${i}].key`), path: `links[${i}]` };
   });
+  return { raw, name, screens, links };
+}
+
+export function applyWireframe(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+  const { raw, name, screens, links } = readWireframe(given);
+  const japanese = hasJapanese(raw);
+  const x0 = number(raw.x, 'x'), y0 = number(raw.y, 'y');
   // Between screens: room for the words of the arrows that run there.
   const apart = Math.max(UI.apart, ...links.map((l) => widthOf(host, l.label, 14) + 60));
   const first = host.keyed(screens[0].key);
@@ -391,7 +400,10 @@ export function applyWireframe(given: Fields, host: KindHost, before: KindRecord
 /** A how-to's columns: the number's size, from the number to the words, the words' width, from the words to the screen; between steps. */
 const HOW = { badge: 44, toWords: 64, words: 380, toScreen: 48, apart: 36, title: 28, step: 20, body: 15 } as const;
 
-export function applyManual(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+/** One step of a how-to, read; `raw`: as it is written, in the one word for each field. */
+export interface ManualStep { key: string; path: string; title: string; words: string; caution: string; note: string; screen: ScreenSpec | null; raw: Fields }
+/** A how-to as it is written, read: its steps by their keys. */
+export function readManual(given: Fields): { raw: Fields; name: string; title: string; steps: ManualStep[] } {
   // procedure is another word for steps.
   const raw: Record<string, unknown> = { ...given };
   for (const [other, name] of [['procedure', 'steps'], ['items', 'steps'], ['name', 'title']] as const) {
@@ -402,9 +414,8 @@ export function applyManual(given: Fields, host: KindHost, before: KindRecord | 
   const name = raw.key === undefined ? 'manual' : aKey(raw.key, 'key');
   if (!Array.isArray(raw.steps) || !raw.steps.length) throw new KindError(`manual needs steps: ${MANUAL_EXAMPLE}`);
   if (raw.steps.length > 40) throw new KindError('a manual has at most 40 steps');
-  const japanese = hasJapanese(raw);
   const seen = new Set<string>();
-  const steps = raw.steps.map((v: unknown, i) => {
+  const steps = raw.steps.map((v: unknown, i): ManualStep => {
     const path = `steps[${i}]`;
     const s: Record<string, unknown> = typeof v === 'string' ? { title: v } : isFields(v) ? { ...v } : (() => { throw new KindError(`${path} must be a text, or {title, text?, caution?, note?, screen?}`); })();
     for (const [other, field] of [['label', 'title'], ['name', 'title'], ['body', 'text'], ['description', 'text'], ['detail', 'text'], ['warning', 'caution'], ['tip', 'note'], ['hint', 'note'], ['wireframe', 'screen']] as const) {
@@ -419,9 +430,14 @@ export function applyManual(given: Fields, host: KindHost, before: KindRecord | 
     if (s.screen !== undefined && !screenKey) throw new KindError(`${path}: give it a shorter key`);
     // A screen written as its parts alone is a screen with those parts.
     const screen = s.screen === undefined || !screenKey ? null : readScreen({ ...(Array.isArray(s.screen) ? { parts: s.screen } : isFields(s.screen) ? s.screen : {}), key: screenKey }, `${path}.screen`, screenKey, (device) => (device === 'phone' ? 240 : 400));
-    return { key, path, title: text(s.title, `${path}.title`, true) ?? '', words: text(s.text, `${path}.text`) ?? '', caution: text(s.caution, `${path}.caution`) ?? '', note: text(s.note, `${path}.note`) ?? '', screen };
+    return { key, path, title: text(s.title, `${path}.title`, true) ?? '', words: text(s.text, `${path}.text`) ?? '', caution: text(s.caution, `${path}.caution`) ?? '', note: text(s.note, `${path}.note`) ?? '', screen, raw: s };
   });
-  const title = text(raw.title, 'title') ?? '';
+  return { raw, name, title: text(raw.title, 'title') ?? '', steps };
+}
+
+export function applyManual(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+  const { raw, name, title, steps } = readManual(given);
+  const japanese = hasJapanese(raw);
   const x0 = number(raw.x, 'x'), y0 = number(raw.y, 'y');
   const titleKey = joinedKey(name, 'title') ?? `${name}.t`;
   const anchor = host.keyed(title ? titleKey : steps[0].key);

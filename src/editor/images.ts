@@ -2,6 +2,7 @@
 import { createImageElement } from '../core/elements.ts';
 import { isImageMime, placementSize, placeImages } from '../core/images.ts';
 import { makeClipboard, readClipboard, placePasted } from '../core/clipboard.ts';
+import { copiedKinds, kindsWithin } from '../core/kindCopies.ts';
 import { looksLikeTable, parseDelimited } from '../core/table.ts';
 import { toScene } from '../core/view.ts';
 import { remapBindings } from '../core/bindings.ts';
@@ -96,7 +97,7 @@ export function installImages(editor: Editor): void {
     // A group only partly copied (one member taken from inside a group) is left off the copies.
     const sel = editor.selected();
     const whole = wholeGroups(state.elements, new Set(sel.map((el) => el.id)));
-    data.setData('text/plain', makeClipboard(sel.map((el) => withoutGroups(el, new Set((el.groupIds ?? []).filter((g) => !whole.has(g))))), images.files()));
+    data.setData('text/plain', makeClipboard(sel.map((el) => withoutGroups(el, new Set((el.groupIds ?? []).filter((g) => !whole.has(g))))), images.files(), kindsWithin(sel, state.elements, state.kinds)));
     if (e.type === 'cut') editor.deleteSelected();
   }
   document.addEventListener('copy', onCopy);
@@ -114,7 +115,10 @@ export function installImages(editor: Editor): void {
       const fresh = placePasted(shapes.elements, at);
       const bound = remapBindings(fresh, new Map(shapes.elements.map((el, i) => [el.id, fresh[i].id])));
       // Copied groups become groups of their own; pasted inside an entered group, they are put in it.
-      const placed = remapGroupIds(bound, wholeGroups(bound, new Set(bound.map((el) => el.id))), editingChain(state.elements, state.editingGroupId), () => randomId());
+      const grouped = remapGroupIds(bound, wholeGroups(bound, new Set(bound.map((el) => el.id))), editingChain(state.elements, state.editingGroupId), () => randomId());
+      // A diagram copied whole is another diagram here, changed on its own.
+      const { copies: placed, kinds } = copiedKinds(shapes.elements, grouped, shapes.kinds ?? [], state.elements, state.kinds);
+      state.kinds = kinds;
       editor.setElements([...state.elements, ...placed]);
       editor.setTool('selection');
       editor.select(placed.map((el) => el.id));

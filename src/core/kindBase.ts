@@ -37,7 +37,7 @@ export interface KindRecord {
 }
 
 /** At most this many kinds are remembered with a drawing, and a kind's written form at most this long (JSON). */
-export const MAX_KINDS = 20;
+export const MAX_KINDS = 500;
 const MAX_SPEC = 60000;
 
 /** The kinds of a file's appState: each one that is whole; the rest dropped. */
@@ -122,15 +122,16 @@ export const widthOf = (host: KindHost, words: string, size: number): number => 
 
 /**
  * A box with words in its middle, called `key`: made where there is none (or where what is there is no such
- * box), else brought to this place, size and wording — its look left as it is.
+ * box), else brought to this place, size and wording — its look left as it is. `bare`: the kind writes no words in
+ * it, so words found there are a person's, and stay.
  */
-export function putBox(host: KindHost, key: string, path: string, box: { x: number; y: number; width: number; height: number; label?: string; labels?: Record<string, string>; type?: string; labelSize?: number; style?: unknown; cornerRadius?: number }): void {
+export function putBox(host: KindHost, key: string, path: string, box: { x: number; y: number; width: number; height: number; label?: string; labels?: Record<string, string>; type?: string; labelSize?: number; style?: unknown; cornerRadius?: number; bare?: boolean }): void {
   const was = host.keyed(key);
   const labels = box.labels ?? (box.label === undefined || box.label === '' ? undefined : { center: box.label });
   const place = { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) };
   const type = box.type ?? 'rectangle';
   if (was && was.type === (type === 'ellipse' ? 'ellipse' : 'rectangle') && canHoldLabels(was)) {
-    const gone = Object.fromEntries(Object.keys(was.labels ?? {}).filter((k) => !labels || !(k in labels)).map((k) => [k, null]));
+    const gone = box.bare ? {} : Object.fromEntries(Object.keys(was.labels ?? {}).filter((k) => !labels || !(k in labels)).map((k) => [k, null]));
     host.run({ op: 'update', id: key, set: { ...place, ...(labels || Object.keys(gone).length ? { labels: { ...gone, ...labels } } : {}) } }, path);
     return;
   }
@@ -152,18 +153,61 @@ export function putText(host: KindHost, key: string, path: string, t: { x: numbe
   return { width: now?.width ?? 0, height: now?.height ?? 0 };
 }
 
+/**
+ * Which of `olds` each of `news` is (its place there, or -1): one that is the same by `same` (the surest way first),
+ * else the one that stood where it stands now — between the same neighbours — and is gone: written anew.
+ */
+export function pairUp<O, N>(olds: readonly O[], news: readonly N[], same: readonly ((o: O, n: N) => boolean)[], mayBe: (o: O, n: N) => boolean = () => true): number[] {
+  const out: number[] = news.map(() => -1), used = new Set<number>();
+  for (const is of same) news.forEach((n, i) => {
+    if (out[i] >= 0) return;
+    const at = olds.findIndex((o, j) => !used.has(j) && is(o, n));
+    if (at >= 0) { out[i] = at; used.add(at); }
+  });
+  const take = (i: number, j: number): void => {
+    if (out[i] < 0 && j >= 0 && j < olds.length && !used.has(j) && mayBe(olds[j], news[i])) { out[i] = j; used.add(j); }
+  };
+  for (let i = 0; i < news.length; i++) if (i === 0 || out[i - 1] >= 0) take(i, i === 0 ? 0 : out[i - 1] + 1);
+  for (let i = news.length - 1; i >= 0; i--) if (i === news.length - 1 || out[i + 1] >= 0) take(i, (i === news.length - 1 ? olds.length : out[i + 1]) - 1);
+  return out;
+}
+
+/**
+ * The table brought to as many rows and columns as `rows`: a row put in or taken out where it is, so that the others
+ * keep their look. `own`: the kind writes at most so many columns (0: every one is its own) — columns past them are a person's, and stay.
+ */
+export function fitTable(host: KindHost, key: string, path: string, rows: readonly (readonly string[])[], own = 0): void {
+  const was = host.keyed(key);
+  if (was?.type !== 'table') return;
+  const named = (r: readonly string[]): string => r[0] ?? '';
+  // (A header is the table's own, whatever it is called now.)
+  const head = was.header ? 1 : 0;
+  const olds = was.cells.slice(head).map((r) => r.map((c) => c.text)), news = rows.slice(head);
+  const from = pairUp(olds, news, [(o, n) => named(o) === named(n) && o.join('\n') === n.join('\n'), (o, n) => named(o) === named(n)]);
+  // Rows that changed places are only written over: what is taken out and put in is what is gone and what is new.
+  const inOrder = from.filter((j) => j >= 0).every((j, i, all) => i === 0 || all[i - 1] < j);
+  if (inOrder) {
+    for (let j = olds.length - 1; j >= 0; j--) if (!from.includes(j)) host.run({ op: 'tableDelete', id: key, row: j + head }, path);
+    from.forEach((j, i) => { if (j < 0) host.run({ op: 'tableInsert', id: key, row: i + head }, path); });
+  }
+  const now = host.keyed(key);
+  if (now?.type !== 'table') return;
+  const wide = rows[0].length, mine = own ? Math.min(own, now.columnWidths.length) : now.columnWidths.length;
+  for (let n = mine; n < wide; n++) host.run({ op: 'tableInsert', id: key, col: n }, path);
+  for (let n = mine; n > wide; n--) host.run({ op: 'tableDelete', id: key, col: n - 1 }, path);
+  for (let n = now.cells.length; n < rows.length; n++) host.run({ op: 'tableInsert', id: key, row: n }, path);
+  for (let n = now.cells.length; n > rows.length; n--) host.run({ op: 'tableDelete', id: key, row: n - 1 }, path);
+}
+
 /** A table called `key` with these rows of words (the first its header): made, or its rows, columns and words brought to them. */
-export function putTable(host: KindHost, key: string, path: string, rows: readonly (readonly string[])[], more: Record<string, unknown> = {}): void {
+export function putTable(host: KindHost, key: string, path: string, rows: readonly (readonly string[])[], more: Record<string, unknown> = {}, own = 0): void {
   const was = host.keyed(key);
   if (was && was.type !== 'table') throw new KindError(`${path}: ${key} is a ${was.type}, not a table`);
   if (!was) {
     host.run({ op: 'create', element: { type: 'table', key, x: 0, y: 0, rows, ...more } }, path);
     return;
   }
-  for (let n = was.columnWidths.length; n < rows[0].length; n++) host.run({ op: 'tableInsert', id: key, col: n }, path);
-  for (let n = was.columnWidths.length; n > rows[0].length; n--) host.run({ op: 'tableDelete', id: key, col: n - 1 }, path);
-  for (let n = was.cells.length; n < rows.length; n++) host.run({ op: 'tableInsert', id: key, row: n }, path);
-  for (let n = was.cells.length; n > rows.length; n--) host.run({ op: 'tableDelete', id: key, row: n - 1 }, path);
+  fitTable(host, key, path, rows, own);
   const now = host.keyed(key);
   if (now?.type !== 'table') return;
   const cells: Record<string, unknown>[] = [];

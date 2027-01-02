@@ -12,6 +12,9 @@ import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTarget
 import { MAX_PORTS, MAX_PORT_NAME, PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
 import { withPortsSet } from './portEdits.ts';
 import { KindError, MAX_KINDS, applyKind, kindFor } from './kinds.ts';
+import { copiedKinds, kindsWithin, templateKinds } from './kindCopies.ts';
+import { heldKind, livingKinds } from './kindHeld.ts';
+import { tidied } from './kindText.ts';
 import type { KindRecord } from './kinds.ts';
 import { relabeled } from './kindBase.ts';
 import { MAX_CORNER_RADIUS, PAPER_COLORS, paperColor, cornerPatch, hasCorners, hasFill, readFillAngle, readFillDensity, withCorner } from './look.ts';
@@ -1551,7 +1554,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           else if (op.restyle !== undefined) throw new OpError('restyle goes with theme: name the theme to lay on what is there');
           const { theme: _theme, restyle: _restyle, ...plain } = op;
           const old = new Map(els.map((el) => [el.id, el]));
-          const held = kinds ?? [...(ctx.kinds ?? [])];
+          // A message put into a sequence already drawn: into it as it is now, with what was changed by hand.
+          const into = op.op === 'sequence' && [op.actors, op.participants, op.messages].some((v) => Array.isArray(v) && v.some((m) => isFields(m) && (m.before !== undefined || m.after !== undefined)));
+          const held = (kinds ?? [...(ctx.kinds ?? [])]).map((k) => (into && k.kind === 'sequence' && k.key === (op.key ?? 'sequence') ? { ...k, spec: heldKind(k, els).spec } : k));
           try {
             const done = applyKind(plain, {
               run: (inner, path) => {
@@ -1604,6 +1609,10 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           let copies = templateCopy(got, { dx, dy, prefix, ...(ctx.rng ? { rng: ctx.rng } : {}), now: ctx.now });
           const lost = got.elements.find((el) => el.key !== undefined && prefixedKey(el.key, prefix) === null);
           if (lost) throw new OpError(`prefix: ${prefix ?? ''}.${lost.key ?? ''} is too long for a key: give a shorter prefix`);
+          // The diagrams it was made with come along, each its own here (so that it can be given, or made, again).
+          const heldNow = kinds ?? [...(ctx.kinds ?? [])];
+          const brought = templateKinds(got.elements, livingKinds(got.elements, got.appState.kinds ?? []), prefix, els, livingKinds(els, heldNow));
+          copies = copies.map((c, i) => { const key = brought.keys.get(got.elements[i].id); return key === undefined || key === c.key ? c : { ...c, key }; });
           const clash = copies.find((c) => c.key !== undefined && keyed(c.key));
           if (clash) throw new OpError(`the drawing already has an element called ${clash.key ?? ''}: to place ${got.id} beside it give a prefix ("prefix": "b" — its elements are then b.${got.elements.find((el) => el.key !== undefined)?.key ?? 'key'}…)`);
           // The look: a theme named here is laid on the copy; else the template's own theme comes with it when the drawing has none.
@@ -1618,11 +1627,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             const tone = carried && op.theme !== undefined && carried.background ? carried.background : got.appState.viewBackgroundColor;
             if (tone.toLowerCase() !== '#ffffff' || (ctx.background ?? '#ffffff').toLowerCase() !== '#ffffff') paper = tone;
           }
-          // The kinds it was made with come along (so the kind's operation goes on from it) when the keys are as they were.
-          if (!prefix && got.appState.kinds?.length) {
-            const held = kinds ?? [...(ctx.kinds ?? [])];
-            kinds = [...held, ...got.appState.kinds.filter((k) => !held.some((h) => h.key === k.key))].slice(-MAX_KINDS);
-          }
+          if (brought.records.length) kinds = [...heldNow.filter((k) => !brought.records.some((b) => b.key === k.key)), ...brought.records].slice(-MAX_KINDS);
           els = [...els, ...copies];
           for (const c of copies) {
             if (c.type === 'image' && got.files[c.fileId]) files[c.fileId] = got.files[c.fileId];
@@ -1632,14 +1637,16 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           made();
           // A slot of a template made with a kind is written into what the kind was told, and the kind given again:
           // the diagram is then laid out for the new words. Any other slot is the element's own words written over.
-          const carriedKinds = prefix ? [] : (got.appState.kinds ?? []).filter((k) => kinds?.some((h) => h.key === k.key && h.spec === k.spec));
+          // (As it stands in the template: what was changed there by hand is kept.)
+          const carriedKinds = Object.keys(fill).length ? brought.records.map((k) => ({ ...k, spec: heldKind(k, els).spec })) : [];
           const respec = new Map<string, { kind: string; spec: Record<string, unknown> }>();
           for (const [k, v] of Object.entries(fill)) {
             const slot = got.slots.find((s) => s.key === k);
             if (typeof v === 'string') {
-              const rec = carriedKinds.find((c) => relabeled(respec.get(c.key)?.spec ?? c.spec, k, v, c.key) !== null);
+              const at = prefixedKey(k, prefix) ?? k;
+              const rec = carriedKinds.find((c) => relabeled(respec.get(c.key)?.spec ?? c.spec, at, v, c.key) !== null);
               if (rec) {
-                respec.set(rec.key, { kind: rec.kind, spec: relabeled(respec.get(rec.key)?.spec ?? rec.spec, k, v, rec.key) ?? rec.spec });
+                respec.set(rec.key, { kind: rec.kind, spec: relabeled(respec.get(rec.key)?.spec ?? rec.spec, at, v, rec.key) ?? rec.spec });
                 continue;
               }
             }
@@ -1656,7 +1663,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
               throw e;
             }
           }
-          for (const [key, r] of respec) runOp({ ...r.spec, op: r.kind, key });
+          for (const [key, r] of respec) runOp(tidied({ ...r.spec, op: r.kind, key }));
           break;
         }
         case 'group': {
@@ -1700,7 +1707,12 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const whole = wholeGroups(els, which);
           const within = withinOf(op.within, which);
           const chain = within === null ? [] : sharedGroups(which).slice(sharedGroups(which).indexOf(within));
-          const copies = remapGroupIds(moved, new Set([...whole].filter((g) => !chain.includes(g))), chain, () => randomId(ctx.rng));
+          const plain = remapGroupIds(moved, new Set([...whole].filter((g) => !chain.includes(g))), chain, () => randomId(ctx.rng));
+          // A diagram copied whole is another diagram of its kind (kindCopies.ts).
+          const heldNow = kinds ?? ctx.kinds ?? [], wholeKinds = kindsWithin(originals, els, heldNow);
+          const done = wholeKinds.length ? copiedKinds(originals, plain, wholeKinds, els, heldNow) : null;
+          if (done) kinds = done.kinds.slice(-MAX_KINDS);
+          const copies = done?.copies ?? plain;
           els = [...els, ...copies];
           ids.push(...copies.map((el) => el.id));
           made();

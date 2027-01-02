@@ -6158,13 +6158,19 @@ module.exports = async (ctx) => {
     const web = await by('Web');
     check('作る makes the sequence diagram from the text and closes the window', await js(`document.getElementById('kind-window').hidden`) && !!web && (await by('m3')).strokeStyle === 'dashed' && (await els()).filter((e) => e.type === 'arrow').length === 4 && (await S('s.kinds'))[0].kind === 'sequence');
     await shot('2-kind-window-made.png');
-    await click('#more-button'); await sleep(250);
-    await click('#more-menu [data-item="kinds"]'); await sleep(400);
-    check('opened again, the window shows what the drawing holds, marked, and offers 作り直す', await tabs() === 'シーケンス図 ●*,ER 図,スイムレーン,マインドマップ,石川図,JSON,画面設計,手順書' && (await js(`document.getElementById('kind-text').value`)).split('\n')[2] === 'API --> Web: 結果' && await js(`document.getElementById('kind-run').textContent`) === '作り直す');
-    await setText('利用者 -> Web: ログイン画面を開く\nWeb -> API: 認証を依頼\nAPI -> DB: 利用者を検索\nDB --> API: 利用者の情報\nAPI --> Web: 結果\nWeb --> 利用者: ホーム画面');
+    // A name and a colour changed by hand; then the diagram's own text, from the right-click menu.
+    await js(`window.__konaiDebug.applyOps([{ op: 'update', id: 'API', set: { text: '認証 API', style: { backgroundColor: '#ffc9c9' } } }])`);
+    await js(`(() => { const d = window.__konaiDebug; d.state.view = { zoom: 1, scrollX: 0, scrollY: 0 }; d.select([]); })()`);
+    await rightClick(Math.round(web.x + web.width / 2), Math.round(web.y + web.height / 2)); await sleep(500);
+    await shot('2-kind-menu.png');
+    check('the right-click menu of a thing made from a text has 中身の文で直す…', await js(`document.querySelector('#context-menu [data-item="kindText"]')?.textContent ?? ''`) === '中身の文で直す…');
+    await click('#context-menu [data-item="kindText"]'); await sleep(400);
+    check('中身の文で直す… opens the window with that diagram\'s text, what was changed by hand in it, marked, and offers 作り直す', await tabs() === 'シーケンス図 ●*,ER 図,スイムレーン,マインドマップ,石川図,JSON,画面設計,手順書' && (await js(`document.getElementById('kind-text').value`)).split('\n')[2] === '認証 API --> Web: 結果' && await js(`document.getElementById('kind-run').textContent`) === '作り直す');
+    await setText('利用者 -> Web: ログイン画面を開く\nWeb -> 認証 API: 認証を依頼\n認証 API -> DB: 利用者を検索\nDB --> 認証 API: 利用者の情報\n認証 API --> Web: 結果\nWeb --> 利用者: ホーム画面');
+    await shot('2-kind-window-again.png');
     const count = (await els()).length;
     await click('#kind-run'); await sleep(600);
-    check('作り直す changes only what differs: the same boxes, an actor and two messages more, one undo step', (await by('Web')).id === web.id && !!(await by('DB')) && (await els()).filter((e) => e.type === 'arrow').length === 6 && (await els()).length > count);
+    check('作り直す changes only what differs: the same boxes, an actor and two messages more, one undo step', (await by('Web')).id === web.id && !!(await by('DB')) && (await by('API')).labels.center === '認証 API' && (await by('API')).backgroundColor === '#ffc9c9' && (await els()).filter((e) => e.type === 'arrow').length === 6 && (await els()).length > count);
     await key('z', ['control']); await sleep(300);
     check('and undo takes it back in one step', (await els()).length === count && !(await by('DB')));
     // Another kind from the window: an empty box takes the sample.
@@ -6174,6 +6180,22 @@ module.exports = async (ctx) => {
     check('another kind is chosen by its tab', await tabs() === 'シーケンス図 ●,ER 図,スイムレーン,マインドマップ*,石川図,JSON,画面設計,手順書' && (await js(`document.getElementById('kind-how').textContent`)).includes('字下げ'));
     await click('#kind-run'); await sleep(600);
     check('an empty box makes the sample of the kind, beside what is there', !!(await by('mindmap')) && (await by('mindmap')).x > (await by('Web')).x && (await S('s.kinds')).map((k) => k.kind).join() === 'sequence,mindmap');
+    // A second one of a kind: nothing chosen, so a new one, beside the rest; the first is as it was.
+    await js(`window.__konaiDebug.select([])`);
+    const firstOne = JSON.stringify((await els()).filter((e) => ['利用者', 'Web', 'API', 'm1', 'm2'].includes(e.key)));
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="kinds"]'); await sleep(400);
+    await click('#kind-tabs [data-kind="sequence"]'); await sleep(250);
+    check('with nothing chosen the window is for a new diagram, and says how one that is there is changed', await js(`document.getElementById('kind-run').textContent`) === '作る' && await js(`document.getElementById('kind-text').value`) === '' && (await js(`document.getElementById('kind-how').textContent`)).includes('中身の文で直す…'));
+    await click('#kind-run'); await sleep(600);
+    await shot('2-kind-two.png');
+    check('a second sequence diagram is made beside the first, which is not touched', (await S('s.kinds')).map((k) => k.key).join() === 'sequence,mindmap,sequence-2' && !!(await by('Web-2')) && (await by('Web-2')).x > (await by('mindmap')).x && JSON.stringify((await els()).filter((e) => ['利用者', 'Web', 'API', 'm1', 'm2'].includes(e.key))) === firstOne, JSON.stringify((await S('s.kinds')).map((k) => k.key)));
+    // Copied and pasted: a diagram of its own, changed on its own.
+    await js(`(() => { const d = window.__konaiDebug; const g = d.state.elements.filter((e) => ['利用者', 'Web', 'API', '利用者.life', 'Web.life', 'API.life', 'm1', 'm2', 'm3', 'm4'].includes(e.key)); d.select(g.map((e) => e.id)); })()`);
+    await key('c', ['control']); await sleep(300); await key('v', ['control']); await sleep(500);
+    check('a diagram copied and pasted is another diagram', (await S('s.kinds')).map((k) => k.key).join() === 'sequence,mindmap,sequence-2,sequence-3' && (await els()).filter((e) => e.key === 'Web-3').length === 1, JSON.stringify((await S('s.kinds')).map((k) => k.key)));
+    await key('z', ['control']); await sleep(300);
+    check('and undo takes the copy back with what the drawing remembers of it', (await S('s.kinds')).length === 3);
     // The kinds of the examples: each made from its sample with no warning; a wireframe written line by line and shown again as written.
     for (const [kind, made] of [['fishbone', 'fishbone.effect'], ['json', 'json'], ['manual', 'manual.title']]) {
       await menuCmd('new');
@@ -6196,6 +6218,7 @@ module.exports = async (ctx) => {
     check('wireframe: screens written line by line are frames with their parts inside, an arrow from the button to the next screen', !!frame && !!(await by('ホーム')) && (await by('ホーム')).height === frame.height && !!go && go.endBinding?.elementId === (await by('ホーム')).id
       && (await els()).filter((e) => e.groupIds?.[0] === frame.groupIds?.[0]).length >= 6, JSON.stringify([(await els()).length, go?.endBinding]));
     await shot('2-kind-wireframe.png');
+    await js(`(() => { const d = window.__konaiDebug; d.select(d.state.elements.filter((e) => e.key === 'ログイン').map((e) => e.id)); })()`);
     await click('#more-button'); await sleep(250);
     await click('#more-menu [data-item="kinds"]'); await sleep(400);
     check('wireframe: opened again, the window shows the screens as they were written', await js(`document.getElementById('kind-text').value`) === screensText && (await tabs()).includes('画面設計 ●*'), await js(`document.getElementById('kind-text').value`));
@@ -6253,7 +6276,7 @@ module.exports = async (ctx) => {
     check('undo takes the template away again', (await els()).length === 0);
     await key('y', ['control']); await sleep(300);
 
-    // Placed again in a drawing that holds things: beside the view's middle, its keys under a prefix, selected.
+    // Placed again in a drawing that holds things: right of them, its keys under a prefix, selected.
     await more('templates');
     await click('#template-list [data-template="three-tier"]'); await sleep(300);
     check('in a drawing that holds things the button says 置く', await js(`document.getElementById('template-run').textContent`) === '置く');

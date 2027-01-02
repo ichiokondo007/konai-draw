@@ -1,0 +1,593 @@
+{
+  "type": "konai-draw",
+  "version": 2,
+  "elements": [
+    {
+      "id": "rrGQe4TNcTdz7m6d",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "width": 300,
+      "height": 312,
+      "angle": 0,
+      "seed": 1332801302,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "key": "ログイン",
+      "groupIds": [
+        "5GEK2OAlsbgrkQiJ"
+      ]
+    },
+    {
+      "id": "YN5DGjh5xbQ9Kbzu",
+      "type": "text",
+      "x": 22,
+      "y": 10,
+      "width": 60,
+      "height": 18.75,
+      "angle": 0,
+      "seed": 1958241666,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "text": "ログイン",
+      "fontSize": 15,
+      "textAlign": "left",
+      "fontFamily": "konai-font",
+      "key": "ログイン.title",
+      "groupIds": [
+        "5GEK2OAlsbgrkQiJ"
+      ]
+    },
+    {
+      "id": "wVo8MO7JtN0HnGWg",
+      "type": "line",
+      "x": 14,
+      "y": 37,
+      "width": 0,
+      "height": 0,
+      "angle": 0,
+      "seed": 1613796893,
+      "strokeColor": "#4b5563",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          272,
+          0
+        ]
+      ],
+      "endArrowhead": null,
+      "startArrowhead": null,
+      "route": "straight",
+      "corners": "sharp",
+      "bend": 0.5,
+      "startBinding": null,
+      "endBinding": null,
+      "key": "ログイン.rule",
+      "groupIds": [
+        "5GEK2OAlsbgrkQiJ"
+      ]
+    },
+    {
+      "id": "EE3WTzHqD1n7rjvR",
+      "type": "text",
+      "x": 16,
+      "y": 53,
+      "width": 88,
+      "height": 27.5,
+      "angle": 0,
+      "seed": 1878839381,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "text": "ログイン",
+      "fontSize": 22,
+      "textAlign": "left",
+      "fontFamily": "konai-font",
+      "key": "ログイン.p1",
+      "groupIds": [
+        "5GEK2OAlsbgrkQiJ"
+      ]
+    },
+    {
+      "id": "3XKGgzBpa41ueCCc",
+      "type": "text",
+      "x": 16,
+      "y": 92,
+      "width": 91,
+      "height": 16.25,
+      "angle": 0,
+      "seed": 1756709039,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "text": "メールアドレス",
+      "fontSize": 13,
+      "textAlign": "left",
+      "fontFamily": "konai-font",
+      "key": "ログイン.p2.label",
+      "groupIds": [
+        "5GEK2OAlsbgrkQiJ"
+      ]
+    },
+    {
+      "id": "IOub2kJNQT60vua7",
+      "type": "rectangle",
+      "x": 16,
+      "y": 112,
+      "width": 268,
+      "height": 36,
+      "angle": 0,
+      "seed": 1347440186,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "labelSize": 18,
+      "key": "ログイン.p2",
+      "groupIds": [
+        "5GEK2OAlsbgrkQiJ"
+      ]
+    },
+    {
+      "id": "8N4Z4dz65l7AlXQR",
+      "type": "text",
+      "x": 16,
+      "y": 161,
+      "width": 65,
+      "height": 16.25,
+      "angle": 0,
+      "seed": 1124658061,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "text": "パスワード",
+      "fontSize": 13,
+      "textAlign": "left",
+      "fontFamily": "konai-font",
+      "key": "ログイン.p3.label",
+      "groupIds": [
+        "5GEK2OAlsbgrkQiJ"
+      ]
+    },
+    {
+      "id": "9Acl1eu9O4KOjn56",
+      "type": "rectangle",
+      "x": 16,
+      "y": 181,
+      "width": 268,
+      "height": 36,
+      "angle": 0,
+      "seed": 792103745,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "labelSize": 18,
+      "key": "ログイン.p3",
+      "groupIds": [
+        "5GEK2OAlsbgrkQiJ"
+      ]
+    },
+    {
+      "id": "MJqCSgbzL3a9WL0G",
+      "type": "rectangle",
+      "x": 16,
+      "y": 229,
+      "width": 268,
+      "height": 38,
+      "angle": 0,
+      "seed": 1923413286,
+      "strokeColor": "#ffffff",
+      "backgroundColor": "#1153bf",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "labels": {
+        "center": "ログイン"
+      },
+      "labelSize": 16,
+      "key": "ログイン.k1",
+      "groupIds": [
+        "5GEK2OAlsbgrkQiJ"
+      ]
+    },
+    {
+      "id": "NvCURgts3vNyeEin",
+      "type": "text",
+      "x": 16,
+      "y": 279,
+      "width": 126,
+      "height": 17.5,
+      "angle": 0,
+      "seed": 399748102,
+      "strokeColor": "#1153bf",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "text": "パスワードを忘れた",
+      "fontSize": 14,
+      "textAlign": "left",
+      "fontFamily": "konai-font",
+      "key": "ログイン.p4",
+      "groupIds": [
+        "5GEK2OAlsbgrkQiJ"
+      ]
+    },
+    {
+      "id": "iRtH8uZ6Wk4ljHpu",
+      "type": "rectangle",
+      "x": 450,
+      "y": 0,
+      "width": 300,
+      "height": 312,
+      "angle": 0,
+      "seed": 1255817978,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "key": "ホーム",
+      "groupIds": [
+        "slRrhuIZMjGOoZ7a"
+      ]
+    },
+    {
+      "id": "fx96zA5pJ7Sz4IbX",
+      "type": "text",
+      "x": 472,
+      "y": 10,
+      "width": 45,
+      "height": 18.75,
+      "angle": 0,
+      "seed": 1289014664,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "text": "ホーム",
+      "fontSize": 15,
+      "textAlign": "left",
+      "fontFamily": "konai-font",
+      "key": "ホーム.title",
+      "groupIds": [
+        "slRrhuIZMjGOoZ7a"
+      ]
+    },
+    {
+      "id": "M8wukNYjqVxV8fla",
+      "type": "line",
+      "x": 464,
+      "y": 37,
+      "width": 0,
+      "height": 0,
+      "angle": 0,
+      "seed": 1104402292,
+      "strokeColor": "#4b5563",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          272,
+          0
+        ]
+      ],
+      "endArrowhead": null,
+      "startArrowhead": null,
+      "route": "straight",
+      "corners": "sharp",
+      "bend": 0.5,
+      "startBinding": null,
+      "endBinding": null,
+      "key": "ホーム.rule",
+      "groupIds": [
+        "slRrhuIZMjGOoZ7a"
+      ]
+    },
+    {
+      "id": "rZmEoFhKclNHQ5sa",
+      "type": "rectangle",
+      "x": 466,
+      "y": 53,
+      "width": 134,
+      "height": 34,
+      "angle": 0,
+      "seed": 1766421002,
+      "strokeColor": "#1153bf",
+      "backgroundColor": "#b3e3fc",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "labels": {
+        "center": "新着"
+      },
+      "labelSize": 14,
+      "key": "ホーム.p1",
+      "groupIds": [
+        "slRrhuIZMjGOoZ7a"
+      ]
+    },
+    {
+      "id": "sbPHbea5orljDVHd",
+      "type": "rectangle",
+      "x": 600,
+      "y": 53,
+      "width": 134,
+      "height": 34,
+      "angle": 0,
+      "seed": 537530152,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "labels": {
+        "center": "お気に入り"
+      },
+      "labelSize": 14,
+      "key": "ホーム.p1.t2",
+      "groupIds": [
+        "slRrhuIZMjGOoZ7a"
+      ]
+    },
+    {
+      "id": "WpARR0ZQAgtqf2wv",
+      "type": "table",
+      "x": 466,
+      "y": 99,
+      "width": 268,
+      "height": 88.5,
+      "angle": 0,
+      "seed": 570485576,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "columnWidths": [
+        268
+      ],
+      "rowHeights": [
+        29.5,
+        29.5,
+        29.5
+      ],
+      "cells": [
+        [
+          {
+            "text": "記事 1"
+          }
+        ],
+        [
+          {
+            "text": "記事 2"
+          }
+        ],
+        [
+          {
+            "text": "記事 3"
+          }
+        ]
+      ],
+      "header": false,
+      "labelSize": 14,
+      "key": "ホーム.p2",
+      "groupIds": [
+        "slRrhuIZMjGOoZ7a"
+      ]
+    },
+    {
+      "id": "glJDuwPLHj7rOP4A",
+      "type": "arrow",
+      "x": 288,
+      "y": 248,
+      "width": 158,
+      "height": 0.040000000000020464,
+      "angle": 0,
+      "seed": 983141779,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          158,
+          0.040000000000020464
+        ]
+      ],
+      "endArrowhead": "arrow",
+      "startArrowhead": null,
+      "route": "straight",
+      "corners": "sharp",
+      "bend": 0.5,
+      "startBinding": {
+        "elementId": "MJqCSgbzL3a9WL0G",
+        "side": "right"
+      },
+      "endBinding": {
+        "elementId": "iRtH8uZ6Wk4ljHpu",
+        "side": "left",
+        "at": 0.795
+      },
+      "key": "ログイン>ホーム"
+    }
+  ],
+  "appState": {
+    "viewBackgroundColor": "#ffffff",
+    "zoom": 1,
+    "scrollX": 0,
+    "scrollY": 0,
+    "kinds": [
+      {
+        "key": "wireframe",
+        "kind": "wireframe",
+        "spec": {
+          "screens": [
+            {
+              "key": "ログイン",
+              "title": "ログイン",
+              "device": "phone",
+              "parts": [
+                {
+                  "type": "heading",
+                  "label": "ログイン"
+                },
+                {
+                  "type": "input",
+                  "label": "メールアドレス"
+                },
+                {
+                  "type": "input",
+                  "label": "パスワード"
+                },
+                {
+                  "type": "button",
+                  "label": "ログイン",
+                  "primary": true,
+                  "key": "k1"
+                },
+                {
+                  "type": "link",
+                  "label": "パスワードを忘れた"
+                }
+              ]
+            },
+            {
+              "key": "ホーム",
+              "title": "ホーム",
+              "device": "phone",
+              "parts": [
+                {
+                  "type": "tabs",
+                  "items": [
+                    "新着",
+                    "お気に入り"
+                  ]
+                },
+                {
+                  "type": "list",
+                  "items": [
+                    "記事 1",
+                    "記事 2",
+                    "記事 3"
+                  ]
+                }
+              ]
+            }
+          ],
+          "links": [
+            {
+              "from": "ログイン.k1",
+              "to": "ホーム"
+            }
+          ]
+        },
+        "made": [
+          "ログイン",
+          "ログイン.title",
+          "ログイン.rule",
+          "ログイン.p1",
+          "ログイン.p2.label",
+          "ログイン.p2",
+          "ログイン.p3.label",
+          "ログイン.p3",
+          "ログイン.k1",
+          "ログイン.p4",
+          "ホーム",
+          "ホーム.title",
+          "ホーム.rule",
+          "ホーム.p1",
+          "ホーム.p1.t2",
+          "ホーム.p2",
+          "ログイン>ホーム"
+        ]
+      }
+    ]
+  },
+  "files": {}
+}
