@@ -85,6 +85,16 @@ test('every kind: a second one is another diagram, right of the first; making it
   }
 });
 
+test('taken out of the text what stood at the edge, the diagram keeps its top left', () => {
+  const edges: [KindName, string][] = [['mindmap', '  機能'], ['fishbone', '  方法'], ['json', '"id": 1024,'], ['manual', '経費を申請する']];
+  for (const [kind, line] of edges) {
+    const made = make(kind, KIND_TEXTS[kind].sample), d = run(made, [{ op: 'move', ids: made.els.map((e) => e.id), dx: 37, dy: 911 }]);
+    const text = heldText(d.kinds[0], d.els), less = text.split('\n').filter((l) => l !== line && l.trim() !== line).join('\n');
+    assert.notEqual(less, text, kind);
+    near(corner(remake(d, d.kinds[0], less).els), corner(d.els));
+  }
+});
+
 test('every kind: a copy of the whole is a diagram of its own; of a part, only shapes', () => {
   for (const kind of KIND_NAMES) {
     const one = make(kind, KIND_TEXTS[kind].sample), d = run(one, [{ op: 'duplicate', ids: one.els.map((e) => e.id), dx: 0, dy: 2000 }]);
