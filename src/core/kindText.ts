@@ -3,7 +3,7 @@
 // Pure, no DOM. The writing is konai-draw's own: one message, table, chain of steps or node a line.
 // A text read beside what the drawing holds is that diagram written anew: each thing of it is found again (by its
 // words, else by where it stands) and keeps its key, so that the same elements are changed and keep their look.
-import { KindError, isFields, likeness, pairUp, splitEnd } from './kindBase.ts';
+import { KindError, isFields, likeness, namedAt, pairUp, splitEnd } from './kindBase.ts';
 import type { Fields } from './kindBase.ts';
 import { fieldsOf as list, partsIn, str, told } from './kindHeld.ts';
 import { relationKind } from './kinds.ts';
@@ -27,7 +27,7 @@ export const KIND_TEXTS: Readonly<Record<KindName, { label: string; how: string;
 
 /** Letters that part the writing, and the look-alikes they are shown as inside words (each its own, so that it comes back as it was). */
 const LOOKALIKES: Readonly<Record<string, string>> = {
-  '\n': '⏎', ':': '∶', '：': '︓', '>': '›', '→': '⟶', ',': '‚', '、': '︑', '，': '︐', '|': '∣', '｜': '￨', '/': '∕', '／': '⧸', '*': '∗', '[': '⁅', ']': '⁆', '(': '❨', ')': '❩', '（': '⦅', '）': '⦆', '.': '․', '-': '‐', ' ': '␣', '　': '␢', '\t': '⇥', '\u00a0': '⍽',
+  '\n': '⏎', ':': '∶', '：': '︓', '>': '›', '→': '⟶', ',': '‚', '、': '︑', '，': '︐', '|': '∣', '｜': '￨', '/': '∕', '／': '⧸', '*': '∗', '[': '⁅', ']': '⁆', '(': '❨', ')': '❩', '（': '⦅', '）': '⦆', '.': '․', '-': '‐', ' ': '␣', '　': '⬚', '\t': '⇥', '\u00a0': '⍽',
 };
 const BACK: ReadonlyMap<string, string> = new Map(Object.entries(LOOKALIKES).map(([a, b]) => [b, a]));
 /** Before a letter of the words themselves that the writing has a use for (a look-alike a person wrote). */
@@ -39,6 +39,11 @@ function mask(words: string, letters: string): string {
   return letters.includes('→') ? shown.replaceAll('->', '-›') : shown;
 }
 const unmask = (words: string): string => words.replace(new RegExp(`${ITSELF}([\\s\\S])|[${[...BACK.keys()].join('')}]`, 'g'), (c, own?: string) => own ?? BACK.get(c) ?? c);
+/** The marks in a text that stand for spaces (␣ for one, ⬚ for a wide one…), in words for the person; '' where there is none. */
+export function spaceMarks(text: string): string {
+  const shown = text.replace(new RegExp(`${ITSELF}[\\s\\S]`, 'g'), ''), marks = [...BACK].filter(([mark, c]) => c !== '\n' && c.trim() === '' && shown.includes(mark)).map(([mark]) => mark);
+  return marks.length ? `${marks.join(' ')} は空白です` : '';
+}
 const COMMAS = ',、，', COLONS = ':：', ARROWS = '>→', BARS = '|｜';
 /** A name as it stands in a text: two things of one name are told apart by a number after it. */
 function shownNames(things: readonly Fields[], field: string, letters: string): Map<string, string> {
@@ -386,7 +391,7 @@ export function readKindText(kind: KindName, text: string, { before, taken = new
     // An arrow: from its part (or its screen), to the screen found by its name.
     const links: Spec[] = [];
     for (const a of arrows) {
-      const to = screens.findIndex((x) => x.shown === a.led.to), by = to >= 0 ? to : made.findIndex((x) => x.title === named(a.led.to) || x.key === a.led.to), mine = screens.indexOf(a.screen);
+      const to = screens.findIndex((x) => x.shown === a.led.to), by = to >= 0 ? to : [made.findIndex((x) => x.title === named(a.led.to)), made.findIndex((x) => x.key === a.led.to)].find((i) => i >= 0) ?? -1, mine = screens.indexOf(a.screen);
       if (by < 0) return at(a.n, `「-> ${a.led.to}」の画面がありません（画面：${screens.map((x) => named(x.shown)).join('、')}）`);
       if (by === mine) return at(a.n, '同じ画面への矢印は描けません');
       // (A part new here that an arrow starts from: k1, k2…)
@@ -585,11 +590,12 @@ export function kindText(kind: KindName, spec: unknown): string {
     for (const sc of screens) {
       out.push(`# ${names.get(str(sc.key)) ?? ''}${str(sc.device) && sc.device !== 'desktop' ? ` (${str(sc.device)})` : ''}`);
       /** Where arrows lead from this part (from the screen itself: none given). */
+      const own = (from: unknown): boolean => screens[namedAt(screens, from, (x) => x.title)] === sc;
       const leads = (p?: unknown): Led[] => {
         const key = isFields(p) ? str(p.key) : '';
         if (p !== undefined && !key) return [];
-        return list(s.links).filter((l) => (key ? l.from === `${str(sc.key)}.${key}` || l.from === key : l.from === sc.key || l.from === sc.title)).flatMap((l) => {
-          const to = screens.find((x) => x.key === l.to) ?? screens.find((x) => x.title === l.to);
+        return list(s.links).filter((l) => (key ? l.from === `${str(sc.key)}.${key}` || (l.from === key && namedAt(screens, key, (x) => x.title) < 0) : own(l.from))).flatMap((l) => {
+          const to = screens[namedAt(screens, l.to, (x) => x.title)];
           return to ? [{ to: names.get(str(to.key)) ?? '', ...(str(l.label) ? { says: str(l.label) } : {}) }] : [];
         });
       };

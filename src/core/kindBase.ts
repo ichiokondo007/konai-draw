@@ -110,6 +110,14 @@ export function splitEnd(end: string, ...known: ((key: string) => boolean)[]): [
   const dot = end.indexOf('.');
   return dot > 0 ? [end.slice(0, dot), end.slice(dot + 1)] : [end, ''];
 }
+/**
+ * The thing `said` names, by its place (-1: none): the one with that key, else the one with those words. Every key is
+ * asked first: a person may have given one thing the words another is keyed by.
+ */
+export function namedAt<T extends { key?: unknown }>(things: readonly T[], said: unknown, words: (t: T) => unknown): number {
+  const at = things.findIndex((t) => t.key === said);
+  return at >= 0 ? at : things.findIndex((t) => words(t) === said);
+}
 /** Where a kind's first things go when no place is written: at 0, 0 on an empty drawing, else right of everything, level with its top. */
 export function freeOrigin(host: KindHost): { x: number; y: number } {
   const boxes = host.all().map((el) => outerBounds(el));

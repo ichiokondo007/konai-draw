@@ -8,7 +8,7 @@ import { KIND_NAMES } from '../core/kinds.ts';
 import type { KindName, KindRecord } from '../core/kinds.ts';
 import { kindOf, livingKinds } from '../core/kindHeld.ts';
 import { heldText, makeKindOps, remakeKindOps, remakeNotes } from '../core/kindRemake.ts';
-import { KIND_TEXTS } from '../core/kindText.ts';
+import { KIND_TEXTS, spaceMarks } from '../core/kindText.ts';
 import { toScene } from '../core/view.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
@@ -58,7 +58,8 @@ export function installKindWindow(editor: Editor): void {
     text.placeholder = KIND_TEXTS[kind].sample;
     // (Of a kind the drawing holds already: how that one is changed.)
     const there = !again && livingKinds(state.elements, state.kinds).some((k) => k.kind === kind);
-    how.textContent = `${KIND_TEXTS[kind].how}${there ? '。今ある図を直すときは、図を右クリック →「中身の文で直す…」' : ''}`;
+    const marks = spaceMarks(text.value);
+    how.textContent = `${KIND_TEXTS[kind].how}${there ? '。今ある図を直すときは、図を右クリック →「中身の文で直す…」' : ''}${marks && `\n${marks}`}`;
     run.textContent = again ? '作り直す' : '作る';
   }
 

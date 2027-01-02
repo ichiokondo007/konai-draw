@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { KIND_NAMES } from '../src/core/kinds.ts';
 import type { KindName, KindRecord } from '../src/core/kinds.ts';
-import { KIND_TEXTS, kindText, parseKindText } from '../src/core/kindText.ts';
+import { KIND_TEXTS, kindText, parseKindText, spaceMarks } from '../src/core/kindText.ts';
 import { heldText, makeKindOps, remakeKindOps, remakeNotes } from '../src/core/kindRemake.ts';
 import { heldKind, kindOf, membersOf, unwrapped } from '../src/core/kindHeld.ts';
 import { copiedKinds, kindsWithin } from '../src/core/kindCopies.ts';
@@ -404,7 +404,7 @@ function changes(was: Drawing, now: Drawing): string[] {
   }
   return out;
 }
-const ODD = ['新しい', '　全角', '  半角', '\tタブ', 'うしろ　', ' ', 'a > b', 'x: y', '1. z', '- q', '・中', '* 星', 'A -> B', '-> C', '--', 'n\nm', '\n前', '(1 : 多)', '（多 : 1）', 'あ, い、う', '[x] y', 'a | b', 'a / b', '＃見出し', '#見出し', '\\n', '⏎', '␣a', '⟨2⟩', 'a⟨2⟩', '⦙', '∶', '注意: z', '画面: ボタン: a', 'title: t', '{"a": 1}', 'null', '12', '…', '"q"', '画像', 'link', '線', 'ログイン', '顧客', '検索', 'customer', 'items', 'phone', '(phone)', '？', '\u00a0n'];
+const ODD = ['新しい', '　全角', '  半角', '\tタブ', 'うしろ　', ' ', 'a > b', 'x: y', '1. z', '- q', '・中', '* 星', 'A -> B', '-> C', '--', 'n\nm', '\n前', '(1 : 多)', '（多 : 1）', 'あ, い、う', '[x] y', 'a | b', 'a / b', '＃見出し', '#見出し', '\\n', '⏎', '␣a', '⬚a', '⟨2⟩', 'a⟨2⟩', '⦙', '∶', '注意: z', '画面: ボタン: a', 'title: t', '{"a": 1}', 'null', '12', '…', '"q"', '画像', 'link', '線', 'ログイン', '顧客', '検索', 'customer', 'items', 'phone', '(phone)', '？', '\u00a0n'];
 
 /** One change by hand to `e`, by its kind; null: none there. */
 function byHand(e: DrawElement, what: string, words: string): Record<string, unknown> | null {
@@ -593,4 +593,74 @@ test('a size stays where there is room for it; where there is none it is told be
   assert.deepEqual([el(remake(small, small.kinds[0]), key)].map((e) => [e.width, e.height]), [[was.width - 20, was.height - 6]]);
   assert.deepEqual(notes(small), []);
   assert.deepEqual(notes(hand(d, key, { width: 900, height: 900 })), ['「環境」の大きさは残りません']);
+});
+
+test('every kind × every two things of it: their words changed places by hand, and made again — nothing moves to another', () => {
+  for (const kind of KIND_NAMES) {
+    const d = make(kind, KIND_TEXTS[kind].sample), named = d.els.filter((e) => !isLinear(e) && e.type !== 'table' && said(e).trim());
+    named.forEach((a, i) => named.slice(i + 1).forEach((b) => {
+      const words = (e: DrawElement, t: string): Record<string, unknown> => ({ op: 'update', id: e.id, set: e.type === 'text' ? { text: t } : { labels: { [Object.keys(('labels' in e && e.labels) || {})[0]]: t } } });
+      const r = applyOps(d.els, [words(a, said(b)), words(b, said(a))], ctx(d));
+      if (r.ok) assert.deepEqual(unchanged({ els: r.elements, kinds: d.kinds }, kind), [], `${kind}: ${said(a)} ↔ ${said(b)}`);
+    }));
+  }
+});
+
+test('swimlane: two lanes\' names changed places by hand: every step stays in its lane, and its arrows with it', () => {
+  const d = make('swimlane', KIND_TEXTS.swimlane.sample), boss = withWords(d, '上長'), books = withWords(d, '経理');
+  const one = hand(hand(d, boss.id, { labels: { topLeft: '経理' } }), books.id, { labels: { topLeft: '上長' } });
+  assert.match(heldText(one.kinds[0], one.els), /^営業: 見積を作る > 経理: 承認する？ >\[はい\] 上長: 請求書を出す$/m);
+  const again = remake(one, one.kinds[0]), bill = withWords(again, '請求書を出す'), lane = again.els.find((e) => e.id === books.id)!;
+  assert.ok(bill.y > lane.y && bill.y + bill.height < lane.y + lane.height);
+});
+
+test('wireframe: any two lines change places, rows among them: it is made again, each part the one it was', () => {
+  const lines = ['見出し: あ', '文章', '入力: 名 | 入力: 姓', '余白', 'カード: 枠', '  文: 中 | ボタン: 押す', 'リスト: 一, 二'];
+  const d = make('wireframe', ['# 甲', ...lines].join('\n')), blocks = [[0], [1], [2], [3], [4, 5], [6]], shown = heldText(d.kinds[0], d.els).split('\n');
+  for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {
+    const order = [...blocks];
+    [order[i], order[j]] = [order[j], order[i]];
+    const text = ['# 甲', ...order.flat().map((n) => lines[n])].join('\n'), again = remake(d, d.kinds[0], text);
+    assert.deepEqual(changes(d, again), [], text);
+    assert.equal(heldText(again.kinds[0], again.els), ['# 甲', ...order.flat().map((n) => shown[n + 1])].join('\n'));
+  }
+});
+
+test('wireframe: two screens\' names changed places by hand, with arrows from parts and from the screens themselves', () => {
+  const d = make('wireframe', '# A\nボタン: 次 -> B\n-> C\n# B\n文: x\n-> A\n# C\n文: y\nリンク: 戻る -> A'), t = (w: string): string => withWords(d, w).id;
+  const one = hand(hand(d, t('A'), { text: 'B' }), t('B'), { text: 'A' });
+  assert.equal(heldText(one.kinds[0], one.els), '# B\nボタン: 次 -> A\n-> C\n# A\nx\n-> B\n# C\ny\nリンク: 戻る -> B');
+  assert.deepEqual(unchanged(one, 'wireframe'), []);
+});
+
+test('the marks of spaces in a text are explained, and only where there are any', () => {
+  let d = make('mindmap', KIND_TEXTS.mindmap.sample);
+  const say = (): string => spaceMarks(heldText(d.kinds[0], d.els));
+  assert.equal(say(), '');
+  const box = withWords(d, '機能').id;
+  d = hand(d, box, { labels: { center: '␣ と ⬚' } });
+  assert.equal(say(), '');
+  d = hand(d, box, { labels: { center: '　機能' } });
+  assert.equal(say(), '⬚ は空白です');
+  d = hand(d, box, { labels: { center: ' 機能\t' } });
+  assert.equal(say(), '␣ ⇥ は空白です');
+});
+
+test('a step made bigger or smaller: the lanes fit it, and nothing is told of them; a lane drawn bigger by hand is told', () => {
+  for (const [width, height] of [[400, 200], [60, 30], [400, 30]]) {
+    const d = make('swimlane', KIND_TEXTS.swimlane.sample), big = hand(d, withWords(d, '承認する？').id, { width, height });
+    assert.deepEqual(notes(big), [], `${width} × ${height}`);
+    const again = remake(big, big.kinds[0]), lanes = ['営業', '上長', '経理'].map((w) => withWords(again, w)), step = withWords(again, '承認する？');
+    assert.deepEqual([step.width, step.height], [width, height]);
+    lanes.slice(1).forEach((l, i) => assert.ok(l.width === lanes[i].width && Math.abs(l.y - lanes[i].y - lanes[i].height) <= 1));
+    // And once more, another one.
+    assert.deepEqual(notes(hand(again, withWords(again, '見積を直す').id, { width: 500, height: 260 })), []);
+  }
+  const d = make('swimlane', KIND_TEXTS.swimlane.sample), lane = withWords(d, '上長');
+  assert.deepEqual(notes(hand(d, lane.id, { height: lane.height + 300 })), ['「上長」の大きさは残りません']);
+});
+
+test('a screen with bigger letters in it: nothing is told of the screens', () => {
+  const d = make('wireframe', KIND_TEXTS.wireframe.sample);
+  assert.deepEqual(notes(hand(d, d.els.find((e) => e.type === 'text' && e.key === 'ログイン.p1')!.id, { fontSize: 60 })), []);
 });

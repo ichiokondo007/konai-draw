@@ -4,7 +4,7 @@
 // operations by lasting keys, as every kind (kinds.ts): what they make are plain boxes, texts, tables and lines.
 // Pure, no DOM. See docs/superpowers/specs/2026-12-22-examples-design.md §2.4, §2.5.
 import { isLinear } from './bindings.ts';
-import { KindError, aKey, dropStale, freeOrigin, isFields, joinedKey, number, putBox, putLine, putTable, putText, sizeOf, splitEnd, text, widthOf } from './kindBase.ts';
+import { KindError, aKey, dropStale, freeOrigin, isFields, joinedKey, namedAt, number, putBox, putLine, putTable, putText, sizeOf, splitEnd, text, widthOf } from './kindBase.ts';
 import type { Fields, KindHost, KindRecord } from './kindBase.ts';
 import type { Box } from './types.ts';
 import { wrapText } from './wrap.ts';
@@ -95,7 +95,8 @@ function clear(host: KindHost, key: string, types: readonly string[], path: stri
 /** One part laid at x, y in `width`: its elements made or brought there. Returns its height. */
 function layPart(laid: Laid, part: Part, x: number, y: number, width: number): number {
   const { host, made } = laid, { raw, path } = part;
-  const key = nameFor(laid, part);
+  // (A row and a space draw nothing of their own: they have no name, and no number of the screen's parts is theirs.)
+  const key = part.type === 'row' || part.type === 'space' ? '' : nameFor(laid, part);
   const note = (box: Box): void => { laid.boxes.push(box); if (part.key !== undefined) laid.named.set(part.key, { key, box }); };
   const stress = raw.accent === true ? 'accent' : undefined;
   const words = (k: string, t: string, size: number, at: { x: number; y: number }, style?: unknown): { width: number; height: number } => {
@@ -205,8 +206,6 @@ function layPart(laid: Laid, part: Part, x: number, y: number, width: number): n
       if (part.type === 'row') {
         const each = (width - UI.gap * (parts.length - 1)) / parts.length;
         if (each < 40) throw new KindError(`${path}: too many parts side by side for this width`);
-        laid.seen.delete(key);
-        if (part.key === undefined) laid.count -= 1;
         return Math.max(...parts.map((p, i) => layPart(laid, p, Math.round(x + i * (each + UI.gap)), y, Math.round(each))));
       }
       // A card: a frame made first (behind what it holds), then fitted to its parts.
@@ -231,8 +230,6 @@ function layPart(laid: Laid, part: Part, x: number, y: number, width: number): n
       return 12;
     }
     case 'space':
-      laid.seen.delete(key);
-      if (part.key === undefined) laid.count -= 1;
       return Math.max(4, number(raw.height, `${path}.height`) ?? 16);
   }
 }
@@ -350,14 +347,14 @@ export function applyWireframe(given: Fields, host: KindHost, before: KindRecord
   });
   // The arrows from screen to screen: to the next one straight across the room between; to any other over the
   // top (back: under the bottom).
-  const screenOf = (said: string): number => screens.findIndex((s) => s.key === said || s.title === said);
+  const screenOf = (said: string): number => namedAt(screens, said, (s) => s.title);
   const low = Math.max(...drawn.map((d) => d.box.y + d.box.height));
   const usedKeys = new Set<string>();
   links.forEach((l, n) => {
     let a = screenOf(l.from), part: { key: string; box: Box } | undefined;
     if (a < 0) {
       // "screen.part", a part's key alone (when one screen has it), or a part's words.
-      const [screen, name] = splitEnd(l.from, (k) => screenOf(k) >= 0), inScreen = name ? screenOf(screen) : -1;
+      const [screen, name] = splitEnd(l.from, (k) => screens.some((s) => s.key === k), (k) => screenOf(k) >= 0), inScreen = name ? screenOf(screen) : -1;
       if (inScreen >= 0) { a = inScreen; part = drawn[a].named.get(name); }
       else {
         const holders = drawn.map((d, i) => ({ i, p: d.named.get(l.from) })).filter((h) => h.p);

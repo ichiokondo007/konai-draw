@@ -7,7 +7,7 @@
 // it is; what was added by hand is a person's own and is not read.
 // Pure, no DOM.
 import { isLinear } from './bindings.ts';
-import { KindError, isFields, pairUp, splitEnd } from './kindBase.ts';
+import { KindError, isFields, namedAt, pairUp, splitEnd } from './kindBase.ts';
 import type { Fields, KindRecord } from './kindBase.ts';
 import { readEr, readSwimlane } from './kinds.ts';
 import { JSON_LETTERS, plain, readJson } from './kindJson.ts';
@@ -95,9 +95,9 @@ export function told(kind: KindRecord['kind'], given: Fields, keyed: (key: strin
     const r = readWireframe(given);
     const list = Array.isArray(r.raw.screens) ? fieldsOf(r.raw.screens) : [r.raw];
     const screens = r.screens.map((s, i) => said({ key: s.key, title: s.title || undefined, device: list[i]?.device === undefined ? undefined : s.device, width: list[i]?.width, parts: toldParts(list[i]?.parts ?? list[i]?.children, s.path) }));
-    const screenOf = (v: string): string | undefined => r.screens.find((s) => s.key === v || s.title === v)?.key;
+    const screenOf = (v: string): string | undefined => r.screens[namedAt(r.screens, v, (s) => s.title)]?.key;
     const links = r.links.map((l) => {
-      const [said1, part] = splitEnd(l.from, (k) => screenOf(k) !== undefined), inScreen = part ? screenOf(said1) : undefined;
+      const [said1, part] = splitEnd(l.from, (k) => r.screens.some((s) => s.key === k), (k) => screenOf(k) !== undefined), inScreen = part ? screenOf(said1) : undefined;
       const holder = r.screens.find((s) => partsIn(toldParts(s.parts.map((p) => p.raw), s.path)).some((p) => p.key === l.from));
       const from = screenOf(l.from) ?? (inScreen ? `${inScreen}.${part}` : holder ? `${holder.key}.${l.from}` : l.from);
       return said({ from, to: screenOf(l.to) ?? l.to, label: l.label || undefined, key: l.key });

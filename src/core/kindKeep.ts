@@ -66,8 +66,10 @@ export interface Kept {
 /**
  * `now` (a drawing whose diagram was made again from a new text) with what was done by hand in `mine` (the drawing
  * before), by `plain` (the same diagram made again from its text as it was). `members`: the keys of the diagram's elements.
+ * `json`: it is a json's. `frames`: the keys of what is as big as what stands in it needs (a lane, a screen, a card);
+ * `first`: the diagram as it was when it was made new, for what of a frame's size is a person's.
  */
-export function keepHand(mine: readonly DrawElement[], plain: readonly DrawElement[], now: readonly DrawElement[], members: ReadonlySet<string>, json = false): Kept {
+export function keepHand(mine: readonly DrawElement[], plain: readonly DrawElement[], now: readonly DrawElement[], members: ReadonlySet<string>, { json = false, frames = new Set(), first = [] }: { json?: boolean; frames?: ReadonlySet<string>; first?: readonly DrawElement[] } = {}): Kept {
   const byId = (els: readonly DrawElement[]): Map<string, DrawElement> => new Map(els.map((el) => [el.id, el]));
   const wasOf = byId(mine), plainOf = byId(plain), nowOf = byId(now), lost = new Set<string>();
   const called = (el: DrawElement): string => { const words = shownWords(el).split('\n')[0].trim(); return words ? `「${words.length > 20 ? `${words.slice(0, 20)}…` : words}」` : isLinear(el) ? '文字のない線' : '文字のない箱'; };
@@ -148,6 +150,12 @@ export function keepHand(mine: readonly DrawElement[], plain: readonly DrawEleme
     out.splice(under ? out.findIndex((o) => o.id === under.id) + 1 : 0, 0, put);
   }
 
+  const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1;
+  const firstOf = new Map(first.flatMap((el) => (el.key === undefined ? [] : [[el.key, el] as const])));
+  /** Something in the diagram is no more as big as it was made: the frames are to fit it. */
+  const sized = mine.some((el) => { const was = el.key !== undefined && members.has(el.key) && !frames.has(el.key) && !isLinear(el) ? firstOf.get(el.key) : undefined; return !!was && !(near(was.width, el.width) && near(was.height, el.height)); });
+  /** A frame no one gave a size: as it was made, or smaller than what stands in it needs now. */
+  const followed = (was: DrawElement, base: DrawElement): boolean => frames.has(was.key ?? '') && (['width', 'height'] as const).every((side) => near(was[side], base[side]) || near(was[side], firstOf.get(was.key ?? '')?.[side] ?? NaN) || (sized && was[side] < base[side]));
   // Sizes: kept round the same middle where nothing is in the way.
   const boxes = new Map(out.filter((el) => !isLinear(el) && el.key !== undefined && members.has(wasOf.get(el.id)?.key ?? el.key)).map((el) => [el.id, { x: el.x, y: el.y, width: el.width, height: el.height }]));
   out = out.map((el) => {
@@ -156,8 +164,7 @@ export function keepHand(mine: readonly DrawElement[], plain: readonly DrawEleme
     if (!was || !here || el.type === 'text' || was.type !== el.type || (el.type === 'table' && !(was.type === 'table' && was.columnWidths.length === el.columnWidths.length && was.rowHeights.length === el.rowHeights.length))) return el;
     const base = plainOf.get(el.id) ?? plain.find((p) => p.key === was.key), at = nowOf.get(el.id) ?? now.find((n) => n.key === el.key);
     if (!base || !at) return el;
-    const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1;
-    if ((near(was.width, base.width) && near(was.height, base.height)) || !near(base.width, at.width) || !near(base.height, at.height)) return el;
+    if (followed(was, base) || (near(was.width, base.width) && near(was.height, base.height)) || !near(base.width, at.width) || !near(base.height, at.height)) return el;
     const from = { x: at.x, y: at.y, width: at.width, height: at.height };
     const to = { x: Math.round(from.x + (from.width - was.width) / 2), y: Math.round(from.y + (from.height - was.height) / 2), width: was.width, height: was.height };
     const others = [...boxes].filter(([id]) => id !== el.id).map(([, b]) => b);

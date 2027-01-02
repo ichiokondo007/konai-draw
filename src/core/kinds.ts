@@ -13,7 +13,7 @@ import { isKey } from './scene.ts';
 import { isShapeName } from './shapes.ts';
 import type { DrawElement } from './types.ts';
 
-import { KindError, aKey, dropStale, entries, fitTable, freeOrigin, isFields, isKindName, number, placeAt, splitEnd, text, widthOf, withForm } from './kindBase.ts';
+import { KindError, aKey, dropStale, entries, fitTable, freeOrigin, isFields, isKindName, namedAt, number, placeAt, splitEnd, text, widthOf, withForm } from './kindBase.ts';
 import type { Fields, KindHost, KindRecord } from './kindBase.ts';
 import { applyFishbone } from './kindFishbone.ts';
 import { applyJson } from './kindJson.ts';
@@ -65,12 +65,12 @@ function applySequence(given: Fields, host: KindHost, before: KindRecord | undef
     if (at >= 0) actors.splice(at, 1);
     const near = a.before ?? a.after;
     if (near === undefined) { if (at >= 0) actors.splice(at, 0, actor); else actors.push(actor); continue; }
-    const place = actors.findIndex((x) => x.key === near || x.label === near);
+    const place = namedAt(actors, near, (x) => x.label);
     if (place < 0) throw new KindError(`actors[${i}].${a.before !== undefined ? 'before' : 'after'}: no actor ${String(near)} (the actors: ${actors.map((x) => x.key).join(', ')})`);
     actors.splice(a.before !== undefined ? place : place + 1, 0, actor);
   }
   /** An actor by its key, or by the name it shows. */
-  const actorOf = (v: unknown): string | undefined => actors.find((a) => a.key === v)?.key ?? actors.find((a) => a.label === v)?.key;
+  const actorOf = (v: unknown): string | undefined => actors[namedAt(actors, v, (a) => a.label)]?.key;
   if (!writtenActors.length && !into) {
     for (const [i, m] of writtenMessages.entries()) for (const end of ['from', 'to'] as const) {
       const said = text(m[end], `messages[${i}].${end}`, true) ?? '';
@@ -457,14 +457,14 @@ export function readSwimlane(given: Fields): { raw: Fields; down: boolean; x0?: 
   const lanes = entries(raw, 'lanes', LANE_FIELDS, 'a lane').map((l, i) => ({ key: aKey(l.key, `lanes[${i}].key`), label: text(l.label, `lanes[${i}].label`) ?? String(l.key), style: l.style }));
   const steps = entries(raw, 'steps', STEP_FIELDS, 'a step').map((st, i) => {
     const lane = text(st.lane, `steps[${i}].lane`, true) ?? '';
-    const found = lanes.find((l) => l.key === lane || l.label === lane);
+    const found = lanes[namedAt(lanes, lane, (l) => l.label)];
     if (!found) throw new KindError(`steps[${i}].lane: no lane ${lane} (the lanes: ${lanes.map((l) => l.key).join(', ')})`);
     if (st.shape !== undefined && !isShapeName(st.shape)) throw new KindError(`steps[${i}].shape: no shape ${String(st.shape)}`);
     return { key: aKey(st.key, `steps[${i}].key`), label: text(st.label, `steps[${i}].label`) ?? String(st.key), lane: found.key, shape: typeof st.shape === 'string' ? st.shape : undefined, style: st.style };
   });
   if (!lanes.length || !steps.length) throw new KindError(`swimlane needs lanes and steps: ${SWIMLANE_EXAMPLE}`);
   if (new Set([...lanes, ...steps].map((x) => x.key)).size !== lanes.length + steps.length) throw new KindError('lanes, steps: a key is written twice');
-  const stepOf = (v: unknown): string | undefined => steps.find((st) => st.key === v)?.key ?? steps.find((st) => st.label === v)?.key;
+  const stepOf = (v: unknown): string | undefined => steps[namedAt(steps, v, (st) => st.label)]?.key;
   const edges = entries(raw, 'edges', FLOW_FIELDS, 'an edge').map((e, i) => {
     const [from, to] = (['from', 'to'] as const).map((end) => {
       const key = stepOf(e[end]);

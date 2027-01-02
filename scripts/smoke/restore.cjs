@@ -6212,6 +6212,9 @@ module.exports = async (ctx) => {
       const ok = await changed(ops), was = await looks();
       await reopen(top);
       const note = await said(), offered = await js(`document.getElementById('kind-run').textContent`);
+      const marks = (await js(`document.getElementById('kind-how').innerText`)).split('\n').slice(1).join();
+      check(`${kind}: the window explains the marks of spaces where there are any, and only there`, marks === (kind === 'mindmap' ? '⬚ は空白です' : ''), marks);
+      if (kind === 'mindmap') await shot('2-kind-spaces.png');
       await click('#kind-run'); await sleep(600);
       check(`${kind}: changed by hand where the text says nothing, then opened and made again as it is: nothing but places changes`, ok && offered === '作り直す' && note === '' && await js(`document.getElementById('kind-window').hidden`) && await looks() === was, `${note} | ${was.length} | ${await said()}`);
     }
@@ -6545,6 +6548,18 @@ module.exports = async (ctx) => {
       await more('kinds');
       const told = await js(`document.getElementById('kind-text').value`);
       check('save: a drawing of a kind with all of it chosen is saved with its kind: placed, it can be written again', stored('枝')?.appState.kinds?.[0]?.kind === 'mindmap' && told.includes('主題') && told.includes('費用'), told);
+      await key('Escape'); await sleep(200);
+      // A part of the drawing: the diagram that lies whole in it goes with it, and no other.
+      await menuCmd('new');
+      await apply([{ op: 'mindmap', root: { label: '主題', children: [{ label: '目的' }, { label: '費用' }] } }, { op: 'fishbone', effect: '遅れる', causes: [{ label: '人', causes: ['経験不足'] }] }]);
+      await js(`(() => { const d = window.__konaiDebug.state; d.selectedIds = new Set(d.elements.filter((e) => (e.key ?? '').startsWith('mindmap') || e.key === 'fishbone.1').map((e) => e.id)); })()`);
+      await more('saveTemplate'); await setValue('#template-name', '一部'); await saveIt(); await closed();
+      await menuCmd('new');
+      await more('templates'); await click('#template-list [data-template="一部"]'); await sleep(200); await click('#template-run'); await sleep(600);
+      await js(`(() => { const d = window.__konaiDebug; d.select([d.state.elements.find((e) => e.key === 'mindmap').id]); })()`);
+      await more('kinds');
+      const part = await js(`document.getElementById('kind-text').value`), offers = await js(`document.getElementById('kind-run').textContent`);
+      check('save: a part of a drawing is saved with the diagram that lies whole in it: placed, it can be written again', (stored('一部')?.appState.kinds ?? []).map((k) => k.kind).join() === 'mindmap' && part === '主題\n  目的\n  費用' && offers === '作り直す', `${part} | ${offers}`);
       await key('Escape'); await sleep(200);
 
       // Two of one name: the one that was opened is the one replaced, and with none opened nobody guesses.

@@ -63,16 +63,24 @@ function renames(pairs: readonly { id: string; was: string; now: string }[]): Sp
   return ops;
 }
 
+/** The screens a kind draws, each by its key with its parts. */
+const screensOf = (kind: KindName, spec: Fields): { at: string; parts: Fields[] }[] => (kind === 'wireframe' ? fieldsOf(spec.screens).map((s) => ({ at: str(s.key), parts: fieldsOf(s.parts) }))
+  : kind === 'manual' ? fieldsOf(spec.steps).flatMap((s) => (isFields(s.screen) ? [{ at: `${str(s.key)}.screen`, parts: fieldsOf(s.screen.parts) }] : [])) : []);
+
 /** The elements that show the items of tabs and menus: what each is called, and will be (an item taken out from among others is not the last one's). */
 function pieceNames(kind: KindName, held: Held, op: Fields): { was: string; now: string }[] {
-  const screens = (spec: Fields): { at: string; parts: Fields[] }[] => (kind === 'wireframe' ? fieldsOf(spec.screens).map((s) => ({ at: str(s.key), parts: fieldsOf(s.parts) }))
-    : fieldsOf(spec.steps).flatMap((s) => (isFields(s.screen) ? [{ at: `${str(s.key)}.screen`, parts: fieldsOf(s.screen.parts) }] : [])));
-  const items = (spec: Fields): Map<string, string[]> => new Map(screens(spec).flatMap(({ at, parts }) => partsIn(parts as Spec[]).filter((p) => p.type === 'tabs' || p.type === 'nav').map((p) => [`${at}.${str(p.key)}`, (p.items as string[] | undefined) ?? []] as const)));
+  const items = (spec: Fields): Map<string, string[]> => new Map(screensOf(kind, spec).flatMap(({ at, parts }) => partsIn(parts as Spec[]).filter((p) => p.type === 'tabs' || p.type === 'nav').map((p) => [`${at}.${str(p.key)}`, (p.items as string[] | undefined) ?? []] as const)));
   const now = items(op);
   return [...items(held.spec)].flatMap(([part, olds]) => {
     const news = now.get(part) ?? [], keys = held.pieces.get(part) ?? [], tabs = !keys.some((k) => /\.i\d+$/.test(k));
     return pairUp(olds, news, [(o, n) => o === n], () => true, likeness).flatMap((j, i) => (j < 0 || !keys[j] ? [] : [{ was: keys[j], now: tabs ? (i ? `${part}.t${i + 1}` : part) : `${part}.i${i + 1}` }]));
   });
+}
+
+/** The keys of what is made as big as what stands in it needs: lanes, screens, and the cards in them. */
+function frameKeys(kind: KindName, spec: Fields): Set<string> {
+  return new Set([...(kind === 'swimlane' ? fieldsOf(spec.lanes).map((l) => str(l.key)) : []),
+    ...screensOf(kind, spec).flatMap(({ at, parts }) => [at, ...partsIn(parts as Spec[]).filter((p) => p.type === 'card').map((p) => `${at}.${str(p.key)}`)])]);
 }
 
 /** The text of a diagram the drawing holds, as it is now: with the words, the lines and what is left as they were changed by hand. */
@@ -146,10 +154,11 @@ export function remakeKindOps(record: KindRecord, text: string, elements: readon
   // As its text was: what the two have alike is what the drawing had.
   const asIs = kindText(record.kind, held.spec), plain = text === asIs ? made : plainOps(record, held, asIs, elements, ctx), bare = { ...ctx, keep: (els: DrawElement[]) => els };
   const base = plain.ok ? applyOps(elements, plain.ops, bare) : null;
-  const keep = (els: DrawElement[]): DrawElement[] => (base?.ok ? keepHand(elements, base.elements, els, members, record.kind === 'json').elements : els);
+  const first = applyOps([], [{ ...record.spec, op: record.kind }], { ...ctx, kinds: [] }), how = { json: record.kind === 'json', frames: frameKeys(record.kind, held.spec), first: first.ok ? first.elements : [] };
+  const keep = (els: DrawElement[]): DrawElement[] => (base?.ok ? keepHand(elements, base.elements, els, members, how).elements : els);
   const now = applyOps(elements, made.ops, bare);
   if (!now.ok) return { ok: false, error: now.error, refused: true };
-  const lost = base?.ok ? keepHand(elements, base.elements, now.elements, members, record.kind === 'json').lost.map((w) => `${w}は残りません`) : [];
+  const lost = base?.ok ? keepHand(elements, base.elements, now.elements, members, how).lost.map((w) => `${w}は残りません`) : [];
   const box = unionOuterBounds(own(elements));
   const r = placed(made.ops, record.key, elements, { ...ctx, keep }, box && { x: Math.round(box.x), y: Math.round(box.y) });
   return r.ok ? { ...r, keep, lost } : r;
