@@ -303,6 +303,9 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     check('save as: a drawing never saved is offered under its name as a draft (無題 N.konai), with no folder (保存 and 名前を付けて保存)', /^無題 \d+\.konai$/.test(unsavedSaves[0]?.defaultPath ?? '') && unsavedSaves[1]?.defaultPath === unsavedSaves[0]?.defaultPath && unsavedSaves[0]?.defaultPath === `${await js('window.__konaiDebug.workName()')}.konai`, JSON.stringify(unsavedSaves.map((o) => o?.defaultPath)));
   }
 
+  // ---- What a PNG is to hold, asked before its file is; what 開く shows ----
+  await require('./pngHolds.cjs')({ stub, check, wc, js, key, click, sleep, fs, path, profile, until, fresh });
+
   // ---- The top row: the drawing's name, the bars, the zoom's buttons ----
   {
     const dir = path.join(profile, 'top-row'), hoge = path.join(dir, 'hoge.konai'), other = path.join(dir, 'other.konai');
@@ -508,7 +511,7 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     const fileMenu = Menu.getApplicationMenu()?.items.find((i) => i.label === 'ファイル')?.submenu?.items.map((i) => [i.label, i.accelerator ?? '']) ?? [];
     const has = (label, keys) => fileMenu.some((i) => i[0] === label && i[1] === keys);
     check('top row: 保存 (Ctrl+S) and 名前を付けて保存 (Ctrl+Shift+S) are in the ファイル menu', has('保存', 'CmdOrCtrl+S') && has('名前を付けて保存…', 'CmdOrCtrl+Shift+S'), JSON.stringify(fileMenu));
-    check('top row: the page has no button that saves the drawing', await js(`[...document.querySelectorAll('button')].filter((b) => /^(ファイル)?(保存|名前を付けて保存)/.test((b.textContent ?? '').trim()) && !b.closest('#library-editor, .lib-dialog, #template-window, #settings-window')).map((b) => b.id || b.textContent).join(',')`) === '');
+    check('top row: the page has no button that saves the drawing', await js(`[...document.querySelectorAll('button')].filter((b) => /^(ファイル)?(保存|名前を付けて保存)/.test((b.textContent ?? '').trim()) && !b.closest('#library-editor, .lib-dialog, #template-window, #settings-window, #png-window')).map((b) => b.id || b.textContent).join(',')`) === '');
 
     // The zoom's buttons: right of the bars, in the row; the bars stay in the middle.
     r = await row();

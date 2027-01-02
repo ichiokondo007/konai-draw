@@ -847,6 +847,23 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #kind-how { margin: 0 14px 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 #kind-message { margin: 0 14px 10px; color: #b42318; font-size: 13px; overflow-wrap: anywhere; }
 
+/* What a PNG is to hold (src/editor/pngWindow.ts): two choices, one under the other. */
+#png-backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(17, 24, 39, 0.18); }
+#png-backdrop[hidden], #png-window[hidden], #png-why[hidden] { display: none; }
+#png-window { position: fixed; z-index: 21; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(480px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; display: flex; flex-direction: column; padding: 0; }
+#png-close { width: 28px; height: 28px; border-radius: 6px; font-size: 18px; color: var(--muted); }
+#png-close:hover { background: var(--hover); }
+#png-holds { display: flex; flex-direction: column; gap: 8px; padding: 4px 14px 14px; }
+#png-holds label { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+#png-holds label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+#png-holds label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+#png-holds input { margin: 3px 0 0; accent-color: var(--accent); outline: none; }
+#png-holds b, #png-holds small { display: block; }
+#png-holds b { font-weight: 600; }
+#png-holds small { margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+#png-holds label:has(input:disabled) b, #png-holds label:has(input:disabled) #png-drawing-does { opacity: 0.5; }
+#png-holds #png-why { color: #b42318; }
+
 /* 下書きの一覧: the drafts and the files with unsaved changes, to choose from (src/editor/worksWindow.ts). */
 #works-backdrop { position: fixed; inset: 0; z-index: 24; background: rgba(17, 24, 39, 0.18); }
 #works-backdrop[hidden], #works-window[hidden], #works-message[hidden] { display: none; }

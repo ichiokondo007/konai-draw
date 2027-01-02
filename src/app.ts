@@ -60,6 +60,7 @@ import { installMermaidRelease } from './editor/mermaidRelease.ts';
 import { installSettingsWindow } from './editor/settingsWindow.ts';
 import { installPaper } from './editor/paper.ts';
 import { installKindWindow } from './editor/kindWindow.ts';
+import { installPngWindow } from './editor/pngWindow.ts';
 import { installTemplateWindow } from './editor/templateWindow.ts';
 import { installWorksWindow } from './editor/worksWindow.ts';
 import { installLiveSync } from './editor/liveSync.ts';
@@ -116,6 +117,7 @@ installMermaidRelease(editor);
 installSettingsWindow(editor);
 installPaper(editor);
 installKindWindow(editor);
+installPngWindow(editor);
 installTemplateWindow(editor);
 installWorksWindow(editor);
 installNavigator(editor);
@@ -170,7 +172,8 @@ async function start() {
       // And while a question of the app's is on the screen (unsaved changes, going back to what is saved) no
       // command does anything: the question is answered first. (Where the system lets the menu be reached then.)
       // Nor while the Mermaid editor is open (it says so): the drawing behind waits for its text.
-      const held = editor.asking() || editor.mermaidEditorHolds() || (editor.worksShown() && BEHIND_THE_LIST.has(name));
+      // Nor while it is asked what a PNG is to hold: that is about the drawing as it is, and is answered first.
+      const held = editor.asking() || editor.pngWindowShown() || editor.mermaidEditorHolds() || (editor.worksShown() && BEHIND_THE_LIST.has(name));
       try { result = held ? undefined : MENU_ACTIONS[name]?.(file); } catch (err) { ended(); throw err; }
       if (result instanceof Promise) void result.finally(ended);
       else ended();

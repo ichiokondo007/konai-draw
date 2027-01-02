@@ -4,6 +4,7 @@ import { parse, serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { reopenPlan } from '../core/reopen.ts';
 import type { MermaidDraft } from '../core/mermaidDraft.ts';
 import { EXPORT_MAX_SIDE, exportPart, exportScale, readExportOptions } from '../core/exportOptions.ts';
+import { MAX_CARRIED } from '../core/pngMeta.ts';
 import { withBlursOver } from '../core/blur.ts';
 import { createSvgContext } from '../core/svgContext.ts';
 import { labelBoxes } from '../core/labels.ts';
@@ -11,8 +12,8 @@ import { sceneBounds } from '../core/navigation.ts';
 import { TAG_MARGIN, placeTags, tagSize, tagTexts, taggedElements } from '../core/idTags.ts';
 import type { IdTag } from '../core/idTags.ts';
 import { drawElement, drawIdTags, drawJoints, measureIdTag } from '../render.ts';
-import { context2d, heldBy } from './editor.ts';
-import type { Editor, SceneData } from './editor.ts';
+import { context2d, heldBy, modalWindowOpen, tableWindowOpen } from './editor.ts';
+import type { Editor, PngHolds, SceneData } from './editor.ts';
 import type { Box, DrawElement } from '../core/types.ts';
 import { createImageStore } from '../imageStore.ts';
 import type { ImageStore } from '../imageStore.ts';
@@ -76,6 +77,8 @@ export function installFiles(editor: Editor): void {
     editor.forgetMermaidEditor();
     // (Whatever brought it — a file opened, a drawing handed over, a draft chosen: the list of drafts has its answer.)
     editor.closeWorks();
+    // (A PNG asked about was the drawing before's.)
+    editor.closePngWindow();
     // (What the bar said was about the drawing before.)
     editor.hideNotice();
     editor.action = null;
@@ -790,18 +793,47 @@ export function installFiles(editor: Editor): void {
     return serialize(drawn.filter((el) => el.type !== 'blur'), { viewBackgroundColor: state.background, ...(state.theme ? { theme: state.theme } : {}), ...(whole && state.kinds.length ? { kinds: state.kinds } : {}) }, images.files());
   }
   const NOT_CARRIED = 'ぼかしがあるので、この PNG には図を入れていません（画像としては使えます）';
+  const NOTHING_TO_EXPORT = '書き出す絵がありません';
+  const SELECTION_GONE = '選んだものが無くなったので、書き出しませんでした';
+  /** Whether a drawing is too long to go into a picture (the app would not write it: main.ts `export-png`); said then. */
+  function tooLongToCarry(text: string | null): boolean {
+    if (text === null || text.length <= MAX_CARRIED) return false;
+    editor.toast('図が大きすぎて、PNG に入れられません（「画像のみ」なら書き出せます）');
+    return true;
+  }
+  /**
+   * What the PNG is to hold, asked before the picture is drawn and its file asked for (pngWindow.ts); null: given
+   * up. The drawing may be changed from outside meanwhile (liveSync.ts): what goes in is taken after the answer,
+   * and `carried` has the last word — a blur that came while the window was open keeps the drawing out too.
+   */
+  async function askHolds(part: boolean): Promise<PngHolds | null> {
+    // (Another window that waits for an answer is answered first: two would lie over each other.)
+    if (modalWindowOpen() || tableWindowOpen()) {
+      editor.toast('開いている窓を閉じてから、もう一度選んでください');
+      return null;
+    }
+    const isBlur = (el: DrawElement): boolean => el.type === 'blur';
+    return editor.pickPngHolds(part, !state.elements.some(isBlur) ? 'none' : part && !editor.selected().some(isBlur) ? 'unchosen' : 'there');
+  }
 
   async function exportPng() {
     if (!api) return;
-    if (editor.editing) editor.finishEditing();
-    // (Before the picture is drawn, which waits for fonts and pictures: what it carries is what it shows.)
-    const text = carried(state.elements, true);
-    const png = await renderPng(state.elements);
-    if (!png) {
-      editor.toast('書き出す絵がありません');
+    endInHand();
+    if (!exportBounds(state.elements)) {
+      editor.toast(NOTHING_TO_EXPORT);
       return;
     }
-    if (await api.exportPng(png, undefined, text, state.filePath) && text === null) editor.toast(NOT_CARRIED);
+    const holds = await askHolds(false);
+    if (!holds) return;
+    // (Before the picture is drawn, which waits for fonts and pictures: what it carries is what it shows.)
+    const text = holds === 'drawing' ? carried(state.elements, true) : null;
+    if (tooLongToCarry(text)) return;
+    const png = await renderPng(state.elements);
+    if (!png) {
+      editor.toast(NOTHING_TO_EXPORT);
+      return;
+    }
+    if (await api.exportPng(png, undefined, text, state.filePath) && holds === 'drawing' && text === null) editor.toast(NOT_CARRIED);
   }
 
   /**
@@ -832,12 +864,21 @@ export function installFiles(editor: Editor): void {
 
   async function saveSelectionPng() {
     if (!api) return;
-    if (editor.editing) editor.finishEditing();
+    endInHand();
+    if (!exportBounds(editor.selected())) return;
+    const holds = await askHolds(true);
+    if (!holds) return;
+    // (Taken out of the drawing from outside while it was asked.)
+    if (!exportBounds(editor.selected())) {
+      editor.toast(SELECTION_GONE);
+      return;
+    }
     // The picture carries what was selected (not the blurs drawn over it), as it is when the picture is begun.
-    const text = carried(editor.selected(), false);
+    const text = holds === 'drawing' ? carried(editor.selected(), false) : null;
+    if (tooLongToCarry(text)) return;
     const png = await selectionPng();
     if (!png) return;
-    if (await api.exportPng(png, SELECTION_FILE_NAME, text, state.filePath) && text === null) editor.toast(NOT_CARRIED);
+    if (await api.exportPng(png, SELECTION_FILE_NAME, text, state.filePath) && holds === 'drawing' && text === null) editor.toast(NOT_CARRIED);
   }
 
   editor.loadScene = loadScene;

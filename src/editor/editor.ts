@@ -117,11 +117,11 @@ export function heldBy(): string | null {
 }
 
 /**
- * The windows that lie over the whole drawing and wait for an answer (下書きの一覧, 型, 設定, テンプレート): while one
+ * The windows that lie over the whole drawing and wait for an answer (下書きの一覧, 型, 設定, テンプレート, PNG に入れるもの): while one
  * is open, the drawing behind it takes no keys and no clipboard — a key pressed on a card of the list (Delete, to
  * be rid of the draft) is not one for the drawing behind. (The menu's commands: app.ts, for the list of drafts.)
  */
-export const MODAL_WINDOWS = '#works-window, #kind-window, #settings, #template-window';
+export const MODAL_WINDOWS = '#works-window, #kind-window, #settings, #template-window, #png-window';
 export const modalWindowOpen = (): boolean => [...document.querySelectorAll<HTMLElement>(MODAL_WINDOWS)].some((w) => !w.hidden);
 
 /** A canvas's 2D context. */
@@ -131,6 +131,11 @@ export function context2d(target: HTMLCanvasElement): CanvasRenderingContext2D {
   if (!c) throw new TypeError('2D canvas is not available');
   return c;
 }
+
+/** What an exported PNG holds: the picture alone, or the drawing too (to be opened and changed). */
+export type PngHolds = 'picture' | 'drawing';
+/** The blurs of a drawing that is exported: none; there are some; there are some, and none of them was selected (a selection's PNG). */
+export type PngBlur = 'none' | 'there' | 'unchosen';
 
 /**
  * Text being edited: an existing text (id) or a new one at x, y; or, with `note`, the text of the note
@@ -596,6 +601,14 @@ export interface Editor {
   /** Resolves when no save to the drawing's file is being written (one waiting for a dialog is not waited for). */
   savesOver(): Promise<void>;
   exportPng(): Promise<void>;
+  /**
+   * pngWindow.ts: asks what a PNG is to hold; null: the person gave it up. `part`: it is the selection's. `blur`:
+   * whether the drawing may go in at all (a drawing with a blur may not), and what is said when not.
+   */
+  pickPngHolds(part: boolean, blur: PngBlur): Promise<PngHolds | null>;
+  /** That window is closed as given up (another drawing came into the window meanwhile). */
+  closePngWindow(): void;
+  pngWindowShown(): boolean;
   /** The drawing as an SVG file, where the user says. */
   exportSvg(): Promise<void>;
   /**
@@ -1635,6 +1648,7 @@ export function createEditor(): Editor {
     saveFile: notInstalled('saveFile'),
     savesOver: notInstalled('savesOver'),
     exportPng: notInstalled('exportPng'),
+    pickPngHolds: notInstalled('pickPngHolds'), closePngWindow: () => undefined, pngWindowShown: () => false,
     exportSvg: notInstalled('exportSvg'),
     renderDrawing: notInstalled('renderDrawing'),
     exportDrawing: notInstalled('exportDrawing'),

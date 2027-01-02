@@ -31,7 +31,7 @@ export async function noteAutosaveFile(userData: string, autosaveText: string, l
   await replaceFile(`${at}.tmp`, at);
 }
 
-/** A drawing's file is at most this long (as a drawing put into a picture: main.ts MAX_CARRIED). */
+/** A drawing's file is at most this long (as a drawing put into a picture: core/pngMeta.ts MAX_CARRIED). */
 export const MAX_REOPEN_BYTES = 200 * 1024 * 1024;
 /** How long the file may take to be read at the start: one that does not answer (a folder on a network that is away, a drive that sleeps) must not hold the start up. */
 export const REOPEN_TIMEOUT_MS = 2500;
