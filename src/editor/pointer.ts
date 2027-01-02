@@ -7,7 +7,7 @@ import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, ro
 import { toolCursor, ROTATE } from '../core/cursors.ts';
 import { elementTypeOf, returnsToSelection } from '../core/tools.ts';
 import { zoomAt, pan } from '../core/view.ts';
-import { BIND_TOLERANCE, anchorAt, anchorTargetAt, bendWay, bindableAt, unbindUnmoved, moveEnd, bindEndTo, bindingOf, curveDots, endPoints, isLinear, insertWaypoint, lineTargetAt, moveCurveHandle, moveWaypoint, placeOnOutline, portAt, rowAt, removeWaypoint, shareOnLine, toggleCurvePoint, waypointHandles } from '../core/bindings.ts';
+import { BIND_TOLERANCE, anchorAt, anchorTargetAt, bendWay, bindableAt, unbindUnmoved, moveEnd, bindEndTo, bindingOf, curveDots, endPoints, isLinear, insertWaypoint, lineTargetAt, moveCurveHandle, moveWaypoint, placeOnOutline, portAt, pullEnd, rowAt, removeWaypoint, shareOnLine, toggleCurvePoint, waypointHandles } from '../core/bindings.ts';
 import { insertOutlinePoint, moveOutlineHandle, moveOutlinePoint, outlineDots, outlineHandleDots, removeOutlinePoint, toggleOutlinePoint } from '../core/curveShape.ts';
 import type { OutlineDot } from '../core/curveShape.ts';
 import { PORT_DOT } from '../core/ports.ts';
@@ -230,7 +230,7 @@ export function installPointer(editor: Editor): void {
       const other = bindingOf(line, end === 'start' ? 'end' : 'start');
       action.tie = tieAt(x, y, other?.elementId ?? null, keys, id);
       action.candidate = action.tie?.elementId ?? null;
-      const dragged = bindEndTo(moveEnd(line, end, [x, y]), end, action.tie);
+      const dragged = action.tie ? bindEndTo(moveEnd(line, end, [x, y]), end, action.tie) : pullEnd(action.originals, id, end, [x, y]) ?? line;
       editor.setElements(action.originals.map((el) => (el.id === id ? dragged : el)));
     }
   }

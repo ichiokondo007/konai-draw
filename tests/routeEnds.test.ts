@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lineDots } from '../src/core/arrowheads.ts';
-import { bendWay, endPoints, isLinear, updateBoundArrows } from '../src/core/bindings.ts';
+import { bendWay, endPoints, isLinear, pullEnd, remapBindings, unbindMissing, unbindUnmoved, updateBoundArrows } from '../src/core/bindings.ts';
 import { createElement } from '../src/core/elements.ts';
 import { distToPolyline, insidePolygon } from '../src/core/hit.ts';
 import { applyOps } from '../src/core/ops.ts';
@@ -101,4 +101,35 @@ test('a drawing at another scale (a released Mermaid diagram) and one made by op
   assert.ok(c && isLinear(c));
   const ends = endPoints(c);
   for (const d of [off(by('a') as ShapeElement, ends[0]), off(by('b') as ShapeElement, ends[1])]) assert.ok(d > 0.5 && d < 4.5, String(d));
+});
+
+test('let go of its shape (deleted, left behind, copied alone, its end pulled off), a line stays as it was seen', () => {
+  for (const route of ['elbow', 'curve'] as const) for (const bend of [0.5, 0.2]) for (const upright of [false, true]) for (const gone of ['a', 'b'] as const) {
+    const all = updateBoundArrows([shape('a', 'triangle', 0, 0, { direction: 'left' }), shape('b', 'trapezoid', upright ? 60 : 320, upright ? 320 : 90, { angle: 0.5 }), wire(route, { bend })]);
+    const was = seen(lineOf(all)), what = `${route} ${bend} ${upright} ${gone}`;
+    const stays = (els: readonly DrawElement[], how: string): void => {
+      const now = seen(lineOf(updateBoundArrows(els)));
+      assert.equal(now.length, was.length, `${what} ${how}`);
+      now.forEach((p, i) => assert.ok(Math.hypot(p[0] - was[i][0], p[1] - was[i][1]) < 1e-6, `${what} ${how}: ${JSON.stringify([was, now])}`));
+    };
+    stays(unbindMissing(all.filter((el) => el.id !== gone)), 'deleted');
+    stays(unbindMissing(all.filter((el) => el.id === 'l')), 'both deleted');
+    stays(unbindUnmoved(all, new Set(['l'])), 'left behind');
+    stays(remapBindings([lineOf(all)], new Map()), 'copied alone');
+    const end = gone === 'a' ? 'start' : 'end', pulled = pullEnd(all, 'l', end, endPoints(lineOf(all))[gone === 'a' ? 0 : 1]);
+    assert.ok(pulled);
+    stays(all.map((el) => (el.id === 'l' ? pulled : el)), 'pulled off');
+  }
+});
+
+test('a thin shape turned aslant over a small one in line with it: the elbow does not run past its end and back', () => {
+  for (const angle of [0.3, 0.5, 0.7, 2.2]) for (const dx of [40, 60, 80]) {
+    const a = shape('a', 'rectangle', 0, 0, { width: 200, height: 10, angle }), b = shape('b', 'rectangle', 100 + dx - 15, 5 - 15, { width: 30, height: 30 });
+    const pts = seen(lineOf(updateBoundArrows([a, b, wire('elbow')])));
+    for (let i = 2; i < pts.length; i++) {
+      const [p, q, r] = [pts[i - 2], pts[i - 1], pts[i]];
+      const back = (q[0] - p[0]) * (r[0] - q[0]) + (q[1] - p[1]) * (r[1] - q[1]);
+      assert.ok(back > -1e-6, `${angle} ${dx}: ${JSON.stringify(pts)}`);
+    }
+  }
 });

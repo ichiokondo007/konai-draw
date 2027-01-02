@@ -87,7 +87,7 @@ function onOutline(end: RouteEnd, side: Side, port: Point): Point {
 }
 
 /** An elbow with its first and last sections drawn on to where its ends really are (see onOutline): the way between stays. */
-const reaching = (from: Point, pts: Point[], to: Point): Point[] => (from === pts[0] && to === pts[pts.length - 1] ? pts : tidy([from, ...pts, to]));
+const reaching = (from: Point, pts: Point[], to: Point): Point[] => (from === pts[0] && to === pts[pts.length - 1] ? tidy(pts) : tidy([from, ...pts, to], 1e-9));
 
 /** Swap x and y: an upright route is worked out as a level one. */
 const swap = ([x, y]: Point): Point => [y, x];
@@ -135,9 +135,9 @@ function sidedRoute(route: 'elbow' | 'curve', start: RouteEnd, end: RouteEnd, be
   const b = end.side && end.port ? { side: end.side, port: end.port } : facing(end, a.port, upright, gap);
   const from = onOutline(start, a.side, a.port), to = onOutline(end, b.side, b.port);
   if (route === 'curve') {
-    const reach = Math.max(stub, Math.hypot(b.port[0] - a.port[0], b.port[1] - a.port[1]) / 2);
+    const reach = Math.max(stub, Math.hypot(to[0] - from[0], to[1] - from[1]) / 2);
     const [ax, ay] = outward(a.side), [bx, by] = outward(b.side);
-    return bezier(from, [a.port[0] + ax * reach, a.port[1] + ay * reach], [b.port[0] + bx * reach, b.port[1] + by * reach], to);
+    return bezier(from, [from[0] + ax * reach, from[1] + ay * reach], [to[0] + bx * reach, to[1] + by * reach], to);
   }
   if (isUpright(a.side) !== isUpright(b.side)) return reaching(from, crossElbow(a.port, a.side, b.port, b.side, stub), to);
   if (!isUpright(a.side)) return reaching(from, levelElbow(a.port, a.side, boxOf(start), b.port, b.side, boxOf(end), bend, stub), to);
@@ -161,14 +161,18 @@ const CURVE_STEPS = 24;
 const boxOf = (end: RouteEnd): Box => end.box ?? { x: end.point[0], y: end.point[1], width: 0, height: 0 };
 const centre = (b: Box): Point => [b.x + b.width / 2, b.y + b.height / 2];
 
-/** The points with each repeat of its neighbour and each point in line with both neighbours left out. */
-function tidy(points: readonly Point[]): Point[] {
+/**
+ * The points with each repeat of its neighbour and each point in line with both neighbours left out. `slack`: how far
+ * out of line still counts as in line (a turned shape's middle is off by a rounding).
+ */
+function tidy(points: readonly Point[], slack = 0): Point[] {
+  const level = (p: number, q: number): boolean => Math.abs(p - q) <= slack;
   const same = (a: Point, b: Point) => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
   const out: Point[] = [];
   for (const p of points) if (!out.length || !same(out[out.length - 1], p)) out.push(p);
   for (let i = out.length - 2; i >= 1; i--) {
     const [a, b, c] = [out[i - 1], out[i], out[i + 1]];
-    if ((a[0] === b[0] && b[0] === c[0]) || (a[1] === b[1] && b[1] === c[1])) out.splice(i, 1);
+    if ((level(a[0], b[0]) && level(b[0], c[0])) || (level(a[1], b[1]) && level(b[1], c[1]))) out.splice(i, 1);
   }
   return out;
 }
@@ -217,15 +221,15 @@ export function routePoints(route: 'elbow' | 'curve', start: RouteEnd, end: Rout
   if (route === 'elbow') {
     if (level) {
       const x = s[0] + bend * (e[0] - s[0]);
-      return tidy([from, s, [x, s[1]], [x, e[1]], e, to]);
+      return reaching(from, [s, [x, s[1]], [x, e[1]], e], to);
     }
     const y = s[1] + bend * (e[1] - s[1]);
-    return tidy([from, s, [s[0], y], [e[0], y], e, to]);
+    return reaching(from, [s, [s[0], y], [e[0], y], e], to);
   }
   // The curve's two handles reach half the way along the direction it leaves and enters.
-  const reach = level ? Math.abs(e[0] - s[0]) / 2 : Math.abs(e[1] - s[1]) / 2;
-  const c1: Point = level ? [s[0] + sx * reach, s[1]] : [s[0], s[1] + sy * reach];
-  const c2: Point = level ? [e[0] - sx * reach, e[1]] : [e[0], e[1] - sy * reach];
+  const reach = level ? Math.abs(to[0] - from[0]) / 2 : Math.abs(to[1] - from[1]) / 2;
+  const c1: Point = level ? [from[0] + sx * reach, from[1]] : [from[0], from[1] + sy * reach];
+  const c2: Point = level ? [to[0] - sx * reach, to[1]] : [to[0], to[1] - sy * reach];
   return bezier(from, c1, c2, to);
 }
 
@@ -262,6 +266,12 @@ const BEND_MIN = 0.05, BEND_MAX = 0.95;
  * where the middle section is at a share of 0 and of 1 (see bendWay in bindings.ts); the line's ends when left out.
  */
 export function bendAt(el: LinearElement, p: Point, way: readonly [number, number] | null = null): number {
+  // Never right at an end: the first and last sections then always leave and enter their sides.
+  return Math.min(BEND_MAX, Math.max(BEND_MIN, turnShare(el, p, way)));
+}
+
+/** The share of the way (0..1) at which the elbow's middle section goes through `p` (see bendAt). */
+export function turnShare(el: LinearElement, p: Point, way: readonly [number, number] | null): number {
   const mid = middleSection(el);
   if (!mid) return el.bend;
   const pts = scenePoints(el);
@@ -271,8 +281,7 @@ export function bendAt(el: LinearElement, p: Point, way: readonly [number, numbe
   const [from, to] = way ?? (upright ? [s[0], e[0]] : [s[1], e[1]]);
   if (to === from) return el.bend;
   const share = ((upright ? p[0] : p[1]) - from) / (to - from);
-  // Never right at an end: the first and last sections then always leave and enter their sides.
-  return Math.min(BEND_MAX, Math.max(BEND_MIN, share));
+  return Math.min(1, Math.max(0, share));
 }
 
 /** Elbows turn round by at most this. */
