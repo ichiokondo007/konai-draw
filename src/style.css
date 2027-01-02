@@ -634,6 +634,19 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .lib-row { display: flex; align-items: center; gap: 8px; }
 #library-size { flex: 1; min-width: 0; accent-color: var(--accent); }
 #library-count { font-size: 12px; color: var(--muted); white-space: nowrap; }
+/* The scratchpad, the drawer's first part (src/editor/scratchpad.ts): small pictures of the things kept, in rows. */
+#scratchpad { flex: none; margin: 0 12px 8px; padding: 2px 6px 6px; border-radius: 8px; background: #f6f7f8; box-shadow: inset 0 0 0 1px var(--line); }
+/* A drag of the selection is over it: let go here, it is kept. */
+#scratchpad.pad-aimed { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+#scratchpad-toggle { display: flex; align-items: center; gap: 2px; width: 100%; height: 26px; padding: 0 2px; font-size: 12px; font-weight: 600; text-align: left; background: transparent; }
+#scratchpad-toggle svg { flex: none; width: 14px; height: 14px; fill: currentColor; stroke: none; transition: transform 0.1s; }
+#scratchpad-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+#scratchpad-body[hidden], #scratchpad-hint[hidden], #scratchpad-grid[hidden] { display: none; }
+#scratchpad-hint { margin: 2px 4px 4px; font-size: 12px; color: var(--muted); }
+#scratchpad-grid { max-height: 172px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, 48px); gap: 4px; justify-content: start; }
+.pad-card { width: 48px; height: 48px; padding: 3px; display: grid; place-items: center; border-radius: 6px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); }
+.pad-card:hover:not(:disabled) { background: #fff; box-shadow: inset 0 0 0 2px var(--accent); }
+.pad-card img { max-width: 100%; max-height: 100%; object-fit: contain; -webkit-user-drag: none; pointer-events: none; }
 #library-message { margin: 16px 12px; color: var(--muted); }
 #library-grid {
   --card-size: 96px;

@@ -208,7 +208,7 @@ module.exports = async (ctx) => {
   check('Ctrl+L opens the library drawer, 510px wide at the right', !drawerBox.hidden && drawerBox.width === 510 && drawerBox.right === 1280 && drawerBox.pressed === 'true' && await js(`window.__konaiDebug.state.libraryOpen`) === true, JSON.stringify(drawerBox));
   check('the open drawer is saved in the preferences', (await prefsWritten()).libraryOpen === true);
   const shown = await js(`[...document.querySelectorAll('#library button, #library input')].filter((b) => b.getClientRects().length).map((b) => b.id)`);
-  check('with no folder chosen the drawer offers only 「フォルダを変更…」', shown.join() === 'library-choose' && (await js(`document.getElementById('library-choose').textContent`)) === 'フォルダを変更…', JSON.stringify(shown));
+  check('with no folder chosen the drawer offers only 「フォルダを変更…」, and the scratchpad (which needs no folder)', shown.join() === 'library-choose,scratchpad-toggle' && (await js(`document.getElementById('library-choose').textContent`)) === 'フォルダを変更…', JSON.stringify(shown));
   check('the drawer does not dim the canvas', await js(`(() => { const d = document.getElementById('library').getBoundingClientRect(); const e = document.elementFromPoint(d.left - 20, 400); return e && e.id === 'canvas'; })()`));
   // The block arrow is picked from the shapes button's list; the restore step checks it is still the button's shape.
   await click('#shape-menu-button'); await sleep(200);

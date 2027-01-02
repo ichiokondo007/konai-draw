@@ -18,6 +18,7 @@ import type { ItemChange, LibraryImage, LibraryItemMeta, LibraryMime } from './c
 import type { Settings } from './core/settings.ts';
 import type { TryFailure } from './core/aiConnect.ts';
 import type { TemplateSource } from './core/templates.ts';
+import type { ScratchpadCard, ScratchpadFailure } from './core/scratchpadList.ts';
 import type { LivePrefs } from './core/liveSync.ts';
 import type { ChatNote } from './core/chat.ts';
 
@@ -104,6 +105,8 @@ export interface SavedPrefs {
   minimapOpen: boolean;
   /** The chat drawer is open (see EditorState.chatOpen). */
   chatOpen: boolean;
+  /** The scratchpad's list is shown in the library drawer (see EditorState.scratchpadOpen). */
+  scratchpadOpen: boolean;
 }
 
 /**
@@ -416,6 +419,15 @@ export interface KonaiApi {
   templatesImport(): Promise<{ ok: true; added: string[] } | TemplateFailure | null>;
   /** Write the user's templates named into a folder the user picks, as that folder's own (konai-draw.templates/). */
   templatesExportFolder(ids: string[]): Promise<{ ok: true; path: string; count: number } | TemplateFailure | null>;
+  /** The scratchpad (core/scratchpad.ts): the items kept, in the order they were made — their ids and small pictures, not their contents. */
+  scratchpadLoad(): Promise<ScratchpadCard[]>;
+  /** The text of an item (a drawing's), read when it is placed; 'unreadable' when it is gone or no drawing. */
+  scratchpadRead(id: string): Promise<{ ok: true; text: string } | ScratchpadFailure>;
+  /** Keep an item: `text` is a drawing's text holding its elements, `thumb` its small picture (a PNG's data URL). Its new id comes back. */
+  scratchpadAdd(text: string, thumb: string | null): Promise<{ ok: true; id: string } | ScratchpadFailure>;
+  /** The small picture of an item that had none, made by the page. */
+  scratchpadThumb(id: string, thumb: string): Promise<{ ok: true } | ScratchpadFailure>;
+  scratchpadDelete(id: string): Promise<{ ok: true } | ScratchpadFailure>;
   /** The chat (main/chat.ts): whether the person's Claude Code is on this computer. */
   chatStatus(): Promise<{ claude: boolean }>;
   /** A request about the drawing in `drawing` (a path the user opened or saved). What the agent says comes through onChatEvent. */
