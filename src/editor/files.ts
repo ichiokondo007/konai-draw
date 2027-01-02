@@ -80,6 +80,7 @@ export function installFiles(editor: Editor): void {
     editor.closeWorks();
     // (A PNG asked about was the drawing before's.)
     editor.closePngWindow();
+    editor.closeSaveTemplate();
     // (What the bar said was about the drawing before.)
     editor.hideNotice();
     editor.action = null;
@@ -93,6 +94,8 @@ export function installFiles(editor: Editor): void {
     state.diagramDirection = result.appState.diagramDirection ?? null;
     state.theme = result.appState.theme ?? null;
     state.kinds = result.appState.kinds ?? [];
+    state.template = result.appState.template ?? null;
+    state.templateMemo = result.appState.templateMemo ?? null;
     state.view = { zoom: result.appState.zoom, scrollX: result.appState.scrollX, scrollY: result.appState.scrollY };
     state.filePath = filePath;
     state.dirty = false;
@@ -972,11 +975,13 @@ export function installFiles(editor: Editor): void {
     return renderPng(elements, exportBounds(elements), maxSide, null, paper, null, { images: store, mermaids: createMermaidStore(() => undefined) });
   };
   // A drawing's text opened as a new drawing with no file (a template opened to be changed).
-  editor.openText = async (text) => {
+  editor.openText = async (text, memo) => {
     if (editor.action) return false;
     const result = parse(text);
     if (!result.ok || !(await okToReplace(WORK_NOT_OPENED))) return false;
-    loadScene(result, null);
+    // (A drawing made from the template, not that template's file.)
+    const { template: _template, ...look } = result.appState;
+    loadScene({ ...result, appState: { ...look, templateMemo: memo } }, null);
     await editor.loadSettings().catch(() => undefined);
     return true;
   };

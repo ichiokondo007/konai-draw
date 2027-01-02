@@ -26,6 +26,7 @@ import { readMermaid } from './mermaidElement.ts';
 import { inkOn } from './warnings.ts';
 import { isThemeId } from './theme.ts';
 import { readKinds } from './kinds.ts';
+import { readKeptTemplate } from './templates.ts';
 import { MAX_PX_SCALE, hasCorners, hasFill, readCornerRadius, readFillAngle, readFillDensity } from './look.ts';
 import { isPortId, readPorts } from './ports.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, FlowDirection, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
@@ -110,12 +111,15 @@ function cleanBinding(v: unknown): Binding | null {
 
 /** `files` maps fileId to { mimeType, dataURL }; only the entries some image uses are written. */
 export function serialize(elements: readonly DrawElement[], appState: Partial<AppState>, files: Files = {}): string {
+  const { template, templateMemo, ...own } = appState;
   return JSON.stringify({
     type: FILE_TYPE,
     version: FILE_VERSION,
     elements,
-    appState: { ...DEFAULT_APP_STATE, ...appState },
+    appState: { ...DEFAULT_APP_STATE, ...own },
     files: pruneFiles(files, elements),
+    ...(template ? { template } : {}),
+    ...(templateMemo ? { templateMemo } : {}),
   }, null, 2);
 }
 
@@ -324,6 +328,7 @@ export function parse(text: string): ParseResult {
   // A Mermaid diagram's one colour is that of its words and lines: with none (0.9.10 put it so after a shape with no line) nothing of it is seen.
   const inked = (el: DrawElement | null): DrawElement | null => (el?.type === 'mermaid' && el.strokeColor === 'transparent' ? { ...el, strokeColor: inkOn(paper, el.strokeColor) } : el);
   const direction = FLOW_DIRECTIONS.find((d) => d === raw.diagramDirection);
+  const template = readKeptTemplate(data.template), templateMemo = readKeptTemplate(data.templateMemo);
   return {
     ok: true,
     // Bindings to shapes missing from the file, or to things that cannot be bound, come loose.
@@ -336,6 +341,8 @@ export function parse(text: string): ParseResult {
       ...(direction ? { diagramDirection: direction } : {}),
       ...(isThemeId(raw.theme) ? { theme: raw.theme } : {}),
       ...(readKinds(raw.kinds).length ? { kinds: readKinds(raw.kinds) } : {}),
+      ...(template ? { template } : {}),
+      ...(templateMemo ? { templateMemo } : {}),
     },
     files: cleanFiles(data.files),
   };

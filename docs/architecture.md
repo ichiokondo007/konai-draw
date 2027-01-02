@@ -483,9 +483,9 @@ sequenceDiagram
 ### 5.6.3 線のルート（直線・直交・曲線）と矢じり
 
 - データ：直線・矢印は `route`・`corners`（`sharp`・`round`・`smooth`。0.6.0 の `roundElbows: true` は `round`）・`bend`・`startArrowhead`（と `endArrowhead`。直線も持てる。`arrow`＝＜、`triangle`＝▲、`dot`＝●）・`arrowheadSize`（`small`・`medium`・`large`。無ければ中。`src/core/arrowheads.ts`）を持つ。`points` はいつも見えている形の折れ線なので、当たり判定・箱・範囲選択・書き出しは今のまま。
-- 作り直し：`updateBoundArrows`（`setElements` のたびに呼ばれる）の `follow` で、直交・曲線の線は、つないでいるかどうかにかかわらず `routePoints` で作り直す（変わらなければ同じオブジェクト、角度は 0）。端の仕様は、つないだ端は相手の回転後の外側の箱、つないでいない端は今の端の点。向きは2つの箱の水平・垂直のすき間の大きいほう（重なれば中心の差）。つないだ端は相手に向いた辺の中点から `BIND_GAP` 外。直交は「出る → `bend` の位置で直角 → 横切る → 直角 → 入る」、一直線の点と長さ 0 の区間は省く。曲線は出入りの向きに距離の半分だけ伸ばした制御点の3次曲線を 25 点に。描く・端を動かす・図形を動かす／大きさ変更／回転・貼り付け・ルートの切り替えはすべてここで追従する。直線に戻すときは `withRoute`（`applyStyleTo` から）で両端だけにする。
+- 作り直し：`updateBoundArrows`（`setElements` のたびに呼ばれる）の `follow` で、直交・曲線の線は、つないでいるかどうかにかかわらず `routePoints` で作り直す（変わらなければ同じオブジェクト、角度は 0）。端の仕様は、つないだ端は相手の回転後の外側の箱、つないでいない端は今の端の点。向きは2つの箱の水平・垂直のすき間の大きいほう（重なれば中心の差）。つないだ端は相手に向いた辺の中点から `BIND_GAP` 外。輪郭が箱の辺より内側にある図形（三角形・斜めに回した図形など）は、道すじは箱のまま、端だけを輪郭まで延ばす（`insetOf`・`RouteEnd.inset`。0.5px 以内の差は変えない）。直交は「出る → `bend` の位置で直角 → 横切る → 直角 → 入る」、一直線の点と長さ 0 の区間は省く。曲線は出入りの向きに距離の半分だけ伸ばした制御点の3次曲線を 25 点に。描く・端を動かす・図形を動かす／大きさ変更／回転・貼り付け・ルートの切り替えはすべてここで追従する。直線に戻すときは `withRoute`（`applyStyleTo` から）で両端だけにする。
 - 描画：`round`（直交・途中の点がある直線。角ごとに `min(16, 隣の区間の半分)`）、`smooth`（最初の点から、各途中の点を制御点に次の区間の中点（最後は終点）へつなぐ2次曲線。点が1つなら1本の2次曲線で角の内側を回る）、曲線ルート（点の中点を通る2次曲線）は `linePath` の SVG パスを rough.js の `path` で、ほかは `linearPath`。なめらかな線のクリックは `lineOutline`（曲線を細かく分けた点）で判定する。矢じりは各端の最後の区間の向き（曲線では接線）に、長さ `arrowheadLength`（大きさの 15・30・45 と線全体の半分の小さいほう）、開き ±20°。▲ は同じ3点を rough.js の `polygon`（線の色で `solid` 塗り）で描く。● は半径が長さの 0.3 倍（線の太さの 1.5 倍以上、長さの半分まで）の円で、端の点に内側から接する。図形につないだ ● の端は、`updateBoundArrows` の `dotsSeated` が最後の区間に沿ってずらし、円を図形の輪郭に接させる（斜めに入っても図形に隠れない）。当たり判定と消しゴムは円の中も線とみなす。
-- 曲がる位置：直交の線を1本選ぶと、真ん中の区間の中点に黄色い操作点（`shapeHandles`）。`bend` 操作で `bendAt` が縦の区間なら左右、横の区間なら上下の位置を比率（0〜1）にする。undo 1手。
+- 曲がる位置：直交の線を1本選ぶと、真ん中の区間の中点に黄色い操作点（`shapeHandles`）。`bend` 操作で `bendAt` が縦の区間なら左右、横の区間なら上下の位置を比率（0〜1）にする（測る範囲は `bendWay`。線の端とは限らない）。つなぎが外れるとき（消す・離して動かす・線だけ複製・端を引き離す）は `keepTurns` が `bend` を測り直し、曲がる所を見えていた位置に保つ。undo 1手。
 - パネル：「ルート」「角」（とがり／まる／なめらか。直交か途中の点がある直線のとき、何も選んでいなければ曲線以外）「始点」「終点」（選んだ線だけ）「矢じりの大きさ」（矢じりのある線を選んだとき、何も選ばず矢印ツールのとき。次の線にも使う `currentLineStyle.arrowheadSize`、設定に保存）。
 - 途中の点（直線ルート）：1本だけ選んだ直線は `waypointHandles` の白い点（角）と薄い点（画面で 24px 以上の区間の中点）を出す。押す所は端の点が先、次に角、次に区間の中点。`waypoint` 操作で、3画面 px 動いてから中点なら `insertWaypoint`、角なら `moveWaypoint`（動かさずに離せば何もしない）。角のダブルクリックで `removeWaypoint`。どれも回転を点に畳み込む（`moveEnd` と同じ）。つないだ端は今どおり隣の点に向けて縁に置く。ルートと角は次の直線・矢印の既定 `currentLineStyle`（設定に保存、直線ツールと矢印ツールで共通）。矢じりは要素ごと。
 
@@ -1040,13 +1040,20 @@ sequenceDiagram
 `core/templates.ts`。テンプレートは、ふつうの `.konai` に `template`（`name`・`description`・`tags`・`slots: [{key, hint, what?}]`）を足したもの。図として開ける。`template` の無い `.konai` をフォルダに置くと、ファイル名が名前になる。
 
 - **窓のキー**（`editor/templateWindow.ts`）：Esc で閉じ、Ctrl+Enter で置く（保存の窓では保存）。窓の中にフォーカスがあれば窓の `keydown`、外（ページ）にあれば `outsideKey`（window のキャプチャ）が同じ 2 つだけを聞き、ほかのキーは止める。見本を押すと一覧を描き直すので、押された見本（フォーカスを持っていた）は消える：描き直したあと、選ばれた見本にフォーカスを戻す（戻さないとフォーカスが `body` に落ち、Tab が窓の外から始まる。2026-12-27 まで、この状態では Ctrl+Enter も効かなかった）。変換を確定する Enter（`isComposing`、229）では置かない。
+- **保存の窓**（`editor/templateWindow.ts` の `showSave`・`save`）：
+  - 図は、どのテンプレートを開いた・保存した図かを `state.templateMemo` に持ち（名前・説明・タグ・差し替える所・`id`）、窓はこれで欄を埋める。図のファイルと自動保存の根の `templateMemo` に書く。`template`（そのファイルがテンプレートであること）とは別なので、ふつうの図はふつうの図のまま。テンプレートのファイルをじかに開いたときの `template` は、保存しても MCP が書き換えても残る。図形が無い差し替え場所も覚えておき（知らせるため）、テンプレートに書くときに落とす。`key` の無い図形の差し替え場所は、要素の id（`of`）で覚える。
+  - テンプレートに保存しただけでは、ファイルの図を未保存にしない（`templateMemo` は、次の保存でファイルに入る）。
+  - 名前の重なりは `nameTaken`（幅と大文字小文字をそろえて比べる）。自分のものは尋ねて置き換える。同じ名前がいくつかあれば、`id` の合うもの。合うものが無ければ断る。同梱とフォルダのもの（名前か id）と、フォルダのものに隠れた自分のものも断り、空いた名前を出す。新しい保存（`templates-save` の `fresh`）は、ある id のファイルに書かない。
+  - 読み込みは `takenInTemplate`。名前が重なれば番号を付けて書く。
+  - 図が替わると（`loadScene`）、保存の窓は閉じる。
+  - 型の中身（`kinds`）は、図の全部を保存したとき（選ばない、または全部を選ぶ）に付く。
 - **場所**：作業フォルダの `konai-draw.templates/*.konai`（MCP は起動したフォルダ、アプリは開いている図のフォルダから上へ探す）、`userData/templates/*.konai`（自分。アプリの保存の窓が書く）、同梱（`core/builtinTemplates.ts`：操作の並びで持ち、起動のたびに作る。ファイルは無い）。同じ id（ファイル名）は フォルダ → 自分 → 同梱 の順で先のもの（`layeredTemplates`）。
 - **置く**：`{op:"template", id, x?, y?, prefix?, fill?, theme?}`（`ops.ts`）。`OpsContext.template(id)` が呼び出し側の読んだテンプレートを返す。`templateCopy` が、新しい id・つなぎ直した線・新しいグループで写しを作る（`key` はそのまま、`prefix` があれば `prefix.key`）。空の図ならテンプレートがその図になる（テーマ・紙の色・型も）。要素があれば右隣か `x`・`y`（テーマは図に無いときだけ、紙の色は変えない）。同じ `key` があると断り、`prefix` を案内する。
 - **差し替え**（`fill`）：`slots` にある `key` だけ。型で作ったテンプレート（`prefix` なし）では、型の中身（`spec`）の文字を書き換えて型を渡し直す（並び直される）。それ以外は、その要素の文字（文字の要素は `text`、図形は今ある 1 つのラベル、線はラベル）を `update` で書く。表は `{cells}`。
 - **MCP**：`list_templates({query, tag?, kind?})`（絵は返さない。`slots` に今の文字 `now`）。説明文には、**フォルダか自分のテンプレートがあるときだけ**、一覧（id・名前・説明）が入る数だけ入る（使い方と差し替え場所は `guide` の `templates`：`mcp/guide.ts` の `templatesGuide`）。無ければ 1 文字も増えない。同梱のものは説明文に入れない（`list_templates` で見つかる）。空の図にテンプレートを使わずに描いたとき、フォルダか自分のテンプレートがあれば、手がかりで 1 回知らせる。
 - **アプリ**（`editor/templateWindow.ts`、`main/templates.ts`）：「テンプレートから作る…」「テンプレートに保存…」の窓と、設定の「テンプレート」。見本の絵は、一覧を出すときに画面の描き方（`pictureOf`）でその場で描く（長辺 480px。ファイルには入れず、ディスクにも置かない）。置くのは窓口の `template` 操作（undo 1 手）。既定のテンプレート（`settings.json` の `defaults.template`）があると、新しい図はその写しで始まる（アプリだけ。MCP の新しいファイルは空のまま）。
 - **見本（2026-12-22）**：同梱は 10 個（前からの 5 つと、`fishbone`・`json-structure`・`er-overview`・`manual`・`wireframe`）。型 1 つで作った同梱のテンプレートは、`list_templates` の答えに **`how`**（その図を作った操作そのもの。JSON の文字）を持つ。数の変わる図（要因の数、JSON の形、手順の数、画面の部品）は差し替えでは描けないので、LLM は `how` を写して中身を書き替え、`apply_ops` に渡す。差し替え場所の今の文字（`now`）は、型の中身から読む（`kindBase.ts` の `wordsIn`。番号の箱ではなく手順の題、枠ではなく画面の名前）。`fill` も同じ場所を書き替える（`relabeled`：`label`・`name`・`title`、石川図の `effect`、手順書の `title`）。
-- **絵の差し替え（2026-12-22）**：`{op:"update", id, set:{icon}}` は、絵の要素なら絵を替える（まん中と長い辺を保ち、新しい絵の縦横比にする）。`key` のある四角なら、その箱の絵を替える（`diagram` の `icon` と同じ）。テンプレートの差し替え場所は `what:"icon"` を持てる：`fill:{logo:"データベース"}`、文字と絵の箱は `{db:{label:"MySQL", icon:"データベース"}}`。保存の窓は、絵の要素も差し替え場所に選べる（`what:"icon"` が付く）。アプリの「テンプレートから作る…」の欄には出ない（絵の差し替えは、置いたあとライブラリから、または MCP から）。
+- **絵の差し替え（2026-12-22）**：`{op:"update", id, set:{icon}}` は、絵の要素なら絵を替える（まん中と長い辺を保ち、新しい絵の縦横比にする）。`key` のある四角なら、その箱の絵を替える（`diagram` の `icon` と同じ）。テンプレートの差し替え場所は `what:"icon"` を持てる：`fill:{logo:"データベース"}`、文字と絵の箱は `{db:{label:"MySQL", icon:"データベース"}}`。保存の窓は、絵の要素も差し替え場所に選べる（`what:"icon"` が付く）。アプリの「テンプレートから作る…」の欄では、素材からさがして選ぶ。
 - 版が上がったとき：テンプレートは図と同じ読み方（`parse`）なので、足りない項目は既定、知らない項目は読み飛ばす。`slots` の `key` が図に無ければ、その差し替え場所は無いものとして扱う。
 
 ### 5.28 画像に書き出す（MCP の `export`）
@@ -1054,14 +1061,14 @@ sequenceDiagram
 設計：`docs/superpowers/specs/2026-12-20-mcp-export-design.md`。`render` は LLM が確かめるための画像（返事の中だけ）、`export` は渡すための PNG ファイル。
 
 - **流れ**：`mcp/tools.ts` の `exportTo(file, path, options)` → 書く場所の検査（`exportPath`）→ `mcp/render.ts` の `exportFile` が konai-draw を画面なしで起動（`--konai-render 入力 出力 --konai-export=<オプションの JSON を base64>`）→ `main/main.ts` の `renderAndQuit` が隠し窓で `editor.exportDrawing(text, options)`（`editor/files.ts`）を呼ぶ → 返ってきた PNG に印と図を入れて書き、絵の大きさなどを `出力.json` に書く → サーバーが一時ファイルから読んで、検査済みの場所に rename で置く。描き方は `renderPng`（アプリの PNG 書き出しと同じ関数）。
-- **オプション**（`core/exportOptions.ts`）：`scale` 1〜4（既定 2）、`padding` 0〜200（既定 16）、`background`（省くと紙の色。`transparent`・色）、`only`（名前の並び）、`embed`（既定 true）。長辺が 8000px を超えるときは `exportScale` が倍率を下げる。`exportPart` は、名前の要素・グループの全員・名前の図形にすっぽり入っている要素・両端がその中につながった線を、図の順で返す。上にかかるぼかしは一緒に描く（`withBlursOver`）。
+- **オプション**（`core/exportOptions.ts`）：`scale` 1〜4（既定 2）、`padding` 0〜200（既定 16）、`background`（省くと紙の色。`transparent`・色）、`only`（名前の並び）、`embed`（既定 false。0.9.14 までは true）。長辺が 8000px を超えるときは `exportScale` が倍率を下げる。`exportPart` は、名前の要素・グループの全員・名前の図形にすっぽり入っている要素・両端がその中につながった線を、図の順で返す。上にかかるぼかしは一緒に描く（`withBlursOver`）。
 - **透明の背景**：紙を塗らない。線のラベルの下地は、紙の色で塗る代わりに、その部分の線を消す（`render/text.ts` の `drawLineLabel`、`destination-out`）。
-- **書く場所**：作業フォルダの中の `.png` だけ。いちばん近い実在のフォルダの実パスが作業フォルダの中にあること（リンクで外へ出るものは断る）。途中のフォルダは作る。すでにファイルがあるときは、ふつうのファイルで、**konai-draw の印がある PNG だけ**上書きする。違えば断って、空いている別名を言う。
-- **PNG の中身**（`core/pngMeta.ts`。依存なし、CRC32 は自前）：`tEXt` チャンク `Software: konai-draw`（印）、`iTXt` チャンク `konai-draw`（書き出した範囲の図を zlib で圧縮したもの）。ぼかしのある図と `embed: false` のときは図を入れない。圧縮・展開は Node.js の zlib（メインプロセスと MCP）。
+- **書く場所**：作業フォルダの中の `.png` だけ。いちばん近い実在のフォルダの実パスが作業フォルダの中にあること（リンクで外へ出るものは断る）。途中のフォルダは作る。すでにファイルがあるときは、ふつうのファイルで、**konai-draw の印がある PNG だけ**上書きする。違えば断って、空いている別名を言う。その PNG に図が入っていて（`readCarried`）、`embed` が省かれたか、ぼかしのある図で `embed: true` のときは、断る（図を失うため。`embed: false` の明示で上書きし、`notes` で知らせる）。上書きの判断は、描く前と書く直前の 2 回。「ファイルなし」とみなすのは `ENOENT` のときだけで、読めないファイルには書かない。
+- **PNG の中身**（`core/pngMeta.ts`。依存なし、CRC32 は自前）：`tEXt` チャンク `Software: konai-draw`（印）、`iTXt` チャンク `konai-draw`（書き出した範囲の図を zlib で圧縮したもの）。図を入れるのは `embed: true` のときだけで、ぼかしのある図には入れない。圧縮・展開は Node.js の zlib（メインプロセスと MCP）。
 - **アプリの書き出しも同じ**：印と図を入れるのは `main/pngExport.ts` の `exportBytes(png, drawing)` 1 つで、MCP の書き出し（`renderAndQuit`）とアプリの `export-png`（「PNG で書き出し…」、選択範囲の PNG 保存）の両方が使う。画面側は `editor/files.ts` の `carried(drawn, whole)` で入れる図を作って `api.exportPng(png, name, drawing)` に渡す（人が「編集用の図を含める」を選んだときだけ。`pngWindow.ts`。ぼかしのある図は選べず、尋ねている間にぼかしが入ったときも `null` にしてトーストで知らせる）。クリップボードへのコピーは変えていない。取り出すのは `carriedDrawing`。
 - **アプリで開く**：「開く」で `.png` を選ぶと、メインプロセスが `iTXt` の図を取り出して返す（`path: null`。新しい図として開く）。図が入っていなければ断る。ドロップ・貼り付けした PNG は、今までどおり画像として入る。
-- **返事**：`{path, format, width, height, bytes, scale, replaced?, carriesDrawing?, notes?}`。`notes` は、倍率を下げた・図を入れなかった（ぼかし）・図に注意が残っている、のとき。
-- **説明文**：ツールの説明 254 文字、固定の説明文に 1 句（+50 文字）。手がかりは足していない。
+- **返事**：`{path, format, width, height, bytes, scale, replaced?, carriesDrawing, notes?}`（`carriesDrawing` は PNG だけ。図が入っているか）。`notes` は、倍率を下げた・頼まれた図を入れなかった（ぼかし、SVG）・前の PNG の図が無くなった・図に注意が残っている、のとき。
+- **説明文**：ツールの説明 406 文字、固定の説明文に 1 句（+50 文字）。手がかりは足していない。
 - **SVG**（設計：`docs/superpowers/specs/2026-12-22-leftovers-design.md` §9）：パスが `.svg` で終わると SVG を書く（`format: 'svg'` は `exportTo` がパスから決めてオプションに入れる）。
   - 作り方：描き方は 1 つのまま。`editor/files.ts` の `renderSvg` が、`drawElement`・`drawJoints`（`render.ts`）と rough.js に、canvas の ctx の代わりに `core/svgContext.ts` の `createSvgContext`（描かれたものを SVG の要素として書き取る ctx。DOM なし）を渡す。rough.js には `{ getContext: () => ctx }` を canvas として渡す。
   - 書き取るもの：パス（`<path>`。変形は `transform="matrix(…)"`）、文字（`<text>`。フォント名はそのまま、幅は `textLength` で実測に合わせる。書く線の高さは実 canvas で測って決める：ベースラインの指定は読む側で差があるので使わない）、画像（`<image href="data:…">`）、切り抜き（`<clipPath>`）、乗算（`mix-blend-mode`）、付箋の影（`<filter>` のぼかし）、`destination-out`（それまでに描いたもの全体に `<mask>`）。

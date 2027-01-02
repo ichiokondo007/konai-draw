@@ -6329,7 +6329,15 @@ module.exports = async (ctx) => {
     await more('settings');
     await click('#settings-tabs [data-tab="templates"]'); await sleep(600);
     await startWith('');
-    await click('#settings-pane [data-template-delete="受付から通知まで"]'); await sleep(600);
+    await click('#settings-pane [data-template-delete="受付から通知まで"]'); await sleep(200);
+    const dropAsk = () => js(`document.querySelector('#settings-pane .tpl-drop-ask p')?.textContent ?? ''`);
+    const dropAsked = await dropAsk();
+    await shot('save-delete-ask.png');
+    check('消す asks first, and takes nothing away by itself; its button can be read', await js(`(() => { const s = getComputedStyle(document.querySelector('[data-template-delete-yes]')); return s.color !== s.backgroundColor && s.backgroundColor === 'rgb(180, 35, 24)'; })()`) && dropAsked.includes('「受付から通知まで」を消しますか') && fs.existsSync(savedFile), dropAsked);
+    await click('#settings-pane [data-template-delete-no]'); await sleep(200);
+    check('やめる leaves the template, and the buttons are back', fs.existsSync(savedFile) && await dropAsk() === '' && await js(`!!document.querySelector('#settings-pane [data-template-delete="受付から通知まで"]')`));
+    await click('#settings-pane [data-template-delete="受付から通知まで"]'); await sleep(200);
+    await click('#settings-pane [data-template-delete-yes]'); await sleep(600);
     check('消す takes the user\'s template away', !fs.existsSync(savedFile) && await rows() === 'three-tier,approval-flow,request-reply,before-after,idea-map,fishbone,json-structure,er-overview,manual,wireframe'
       && JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === undefined, await rows());
     await click('#settings-close'); await sleep(300);
@@ -6375,6 +6383,218 @@ module.exports = async (ctx) => {
       await menuCmd('new');
     }
 
+    // ---- この図をテンプレートに保存: the name alone is asked for, what was written before is there, nothing is written over or lost unasked ----
+    {
+      fs.rmSync(userTemplates, { recursive: true, force: true });
+      const fileOf = (id) => path.join(userTemplates, `${id}.konai`);
+      const stored = (id) => (fs.existsSync(fileOf(id)) ? JSON.parse(fs.readFileSync(fileOf(id), 'utf8')) : null);
+      const ids = () => (fs.existsSync(userTemplates) ? fs.readdirSync(userTemplates).sort().join() : '');
+      const shown = () => js(`!document.getElementById('template-window').hidden`);
+      const closed = () => until('the save window closes', `document.getElementById('template-window').hidden`);
+      const fields = () => js(`(() => { const v = (id) => document.getElementById(id).value; return { name: v('template-name'), description: v('template-description'), tags: v('template-tags'), open: document.getElementById('template-more').open, filled: document.getElementById('template-filled').textContent, gone: document.getElementById('template-gone').hidden ? '' : document.getElementById('template-gone').textContent, slots: [...document.querySelectorAll('#template-slots .tpl-slot-row')].filter((r) => r.querySelector('[type=checkbox]').checked).map((r) => r.querySelector('span').textContent + ':' + r.querySelector('[type=text]').value).join() }; })()`);
+      const asked = () => js(`document.getElementById('template-ask').hidden ? '' : document.getElementById('template-ask-words').textContent + '｜' + [...document.querySelectorAll('#template-ask-buttons button')].map((b) => b.textContent).join()`);
+      const untilAsked = () => until('the save window asks', `!document.getElementById('template-ask').hidden`);
+      const answer = async (id) => { await click(`#template-ask-buttons [data-answer="${id}"]`); await sleep(150); };
+      const beside = () => js(`document.getElementById('template-backdrop').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
+      const saveIt = async () => { await click('#template-run'); await sleep(300); };
+      const tickSlot = (words, hint) => js(`(() => { const r = [...document.querySelectorAll('#template-slots .tpl-slot-row')].find((x) => x.querySelector('span').textContent === ${JSON.stringify(words)}); r.querySelector('[type=checkbox]').click(); r.querySelector('[type=text]').value = ${JSON.stringify(hint)}; })()`);
+      const openStored = async (id) => {
+        await more('settings'); await click('#settings-tabs [data-tab="templates"]');
+        await until('the template is in the list', `!!document.querySelector('#settings-pane [data-template-open="${id}"]')`);
+        await click(`#settings-pane [data-template-open="${id}"]`);
+        await until('the template is open as a drawing', `document.getElementById('settings').hidden`); await sleep(300);
+      };
+      const flow = [{ op: 'diagram', layout: 'LR', nodes: [{ key: 'in', label: '受付' }, { key: 'mid', label: '審査' }, { key: 'out', label: '通知' }], edges: [{ from: 'in', to: 'mid' }, { from: 'mid', to: 'out' }] },
+        { op: 'create', element: { type: 'rectangle', x: 0, y: 260, width: 200, height: 70, labels: { center: '補足' } } }];
+
+      await apply(flow);
+      await more('saveTemplate');
+      const empty = await fields();
+      check('save: the name alone is asked for; the rest is folded, and says it is empty', empty.open === false && empty.filled === '' && empty.name === '' && empty.gone === '' && await js(`document.activeElement.id`) === 'template-name'
+        && await js(`document.getElementById('template-description').checkVisibility()`) === false, JSON.stringify(empty));
+      await shot('save-1-name-only.png');
+      await key('Escape'); await sleep(200);
+      check('save: with nothing written, Esc closes the window unasked', !(await shown()));
+
+      // What is written is not lost by a press beside the window, Esc or ×.
+      await more('saveTemplate');
+      await setValue('#template-name', '書きかけ');
+      const leaves = { beside, esc: () => key('Escape'), close: () => click('#template-close') };
+      for (const [how, leave] of Object.entries(leaves)) {
+        await leave(); await sleep(200);
+        const said = await asked();
+        if (how === 'beside') await shot('save-2-leave.png');
+        await key('Escape'); await sleep(200);
+        check(`save: something written, and the window left (${how}): asked first, and Esc on the question goes back to what was written`, said.includes('書きかけの内容があります') && said.endsWith('｜書くのに戻る,捨てる') && await asked() === '' && await shown() && (await fields()).name === '書きかけ', said);
+      }
+      // (The Esc that gives up a conversion is the input method's.)
+      await js(`document.getElementById('template-name').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true }))`); await sleep(150);
+      check('save: the Esc of a conversion does nothing to the window', await shown() && await asked() === '');
+      await beside(); await sleep(150); await answer('discard');
+      check('save: 捨てる closes it, and nothing was saved', !(await shown()) && ids() === '', ids());
+
+      // Saved by its name alone; then with everything; what was written is there the next time.
+      await more('saveTemplate');
+      await setValue('#template-name', '名前だけ');
+      await saveIt(); await closed();
+      check('save: a name alone is enough', JSON.stringify(stored('名前だけ')?.template) === JSON.stringify({ name: '名前だけ', description: '', tags: [], slots: [] }), JSON.stringify(stored('名前だけ')?.template));
+      await more('saveTemplate');
+      await setValue('#template-name', '流れ'); await setValue('#template-description', '問い合わせの流れ'); await setValue('#template-tags', '業務, 受付');
+      await tickSlot('受付', '最初の手順'); await tickSlot('補足', '補足の文');
+      await js(`document.getElementById('template-more').open = true`);
+      await shot('save-3-all.png');
+      await saveIt(); await closed();
+      const first = stored('流れ');
+      await more('saveTemplate');
+      const again = await fields();
+      check('save: the same drawing again: what was written is there, folded, and the fold says so — also the slot of a shape that has no name of its own', again.name === '流れ' && again.description === '問い合わせの流れ' && again.tags === '業務, 受付' && again.slots === '受付:最初の手順,補足:補足の文' && !again.open
+        && again.filled === '入力あり：説明・タグ・差し替える所 2' && first.template.slots.length === 2, JSON.stringify(again));
+      await shot('save-4-again.png');
+      await key('Escape'); await sleep(200);
+      check('save: filled by itself and not written in, it closes unasked', !(await shown()));
+
+      // Opened from the settings, changed — a slot's shape deleted —, and saved under its own name.
+      await menuCmd('new');
+      await openStored('流れ');
+      await apply([{ op: 'delete', ids: ['in'] }]);
+      await more('saveTemplate');
+      const opened = await fields();
+      check('save: a template opened and changed: name, description, tags and slots are as they were, and a slot whose shape is gone is told of', opened.name === '流れ' && opened.description === '問い合わせの流れ' && opened.tags === '業務, 受付' && opened.slots === '補足:補足の文'
+        && opened.gone.includes('「受付」') && opened.gone.includes('図から無くなっている'), JSON.stringify(opened));
+      check('save: what the drawing says of itself is kept with it (a draft, or its file)', await js(`(() => { const f = JSON.parse(window.__konaiDebug.sceneText()); return JSON.stringify([f.template, f.templateMemo]); })()`) === JSON.stringify([null, { ...first.template, id: '流れ' }]));
+      await shot('save-5-slot-gone.png');
+      await saveIt(); await untilAsked();
+      const replaceAsked = await asked();
+      await shot('save-6-replace.png');
+      check('save: a name that is there is asked about, and nothing is written yet', replaceAsked.includes('「流れ」は、もうあります') && replaceAsked.includes('「受付」') && replaceAsked.endsWith('｜別の名前にする,置き換える') && JSON.stringify(stored('流れ')) === JSON.stringify(first), replaceAsked);
+      await key('Return', ['control']); await sleep(200);
+      check('save: Ctrl+Enter on the question replaces nothing', JSON.stringify(stored('流れ')) === JSON.stringify(first));
+      if (await asked() === '') { await saveIt(); await untilAsked(); }
+      await answer('rename');
+      check('save: 別の名前にする goes back with a free name, the rest as it was', (await fields()).name === '流れ 2' || (await fields()).name === '流れ 3', JSON.stringify(await fields()));
+      await setValue('#template-name', '流れの写し');
+      await saveIt(); await closed();
+      check('save: under another name it is another template, and the first is as it was', stored('流れの写し')?.template.description === '問い合わせの流れ' && JSON.stringify(stored('流れ')) === JSON.stringify(first), ids());
+      await more('saveTemplate');
+      await setValue('#template-name', '流れ');
+      await saveIt(); await untilAsked(); await answer('replace'); await closed();
+      const replaced = stored('流れ');
+      check('save: 置き換える keeps the description, the tags and the slots that are left', replaced.template.description === '問い合わせの流れ' && replaced.template.tags.join() === '業務,受付' && replaced.template.slots.length === 1 && replaced.template.slots[0].hint === '補足の文'
+        && !replaced.elements.some((e) => e.key === 'in') && ids() === ['名前だけ.konai', '流れ.konai', '流れの写し.konai'].sort().join(), JSON.stringify([replaced.template, ids()]));
+
+      // Another drawing under that name: what would go with it is said.
+      await menuCmd('new'); await apply(flow);
+      await more('saveTemplate'); await setValue('#template-name', '流れ'); await saveIt(); await untilAsked();
+      const losing = await asked();
+      check('save: a drawing that says nothing of itself, over one that does: what goes is said', losing.includes('前の説明・タグ・差し替える所は無くなります'), losing);
+      await key('Escape'); await sleep(200);
+      // konai-draw's own cannot be replaced.
+      await setValue('#template-name', '3 層の構成図'); await saveIt(); await untilAsked();
+      const fixedAsked = await asked();
+      await shot('save-7-builtin.png');
+      await answer('rename');
+      check('save: the name of one that comes with konai-draw is not taken: another is offered', fixedAsked.includes('始めから入っている見本') && fixedAsked.endsWith('｜別の名前にする') && (await fields()).name === '3 層の構成図 2', fixedAsked);
+      // A file there that is no template the app can read is not written over.
+      fs.writeFileSync(fileOf('壊れ'), 'not a drawing');
+      await setValue('#template-name', '壊れ'); await saveIt(); await closed();
+      check('save: a file that cannot be read is not written over: the template is saved beside it', fs.readFileSync(fileOf('壊れ'), 'utf8') === 'not a drawing' && stored('壊れ-2')?.template.name === '壊れ', ids());
+
+      // One written by hand (or by an older konai-draw): a table's slot, and a tag with a comma, come through.
+      const byHand = { type: 'konai-draw', version: 2, elements: [{ id: 't1', type: 'table', key: 'tbl', x: 0, y: 0, width: 200, height: 80, colWidths: [100, 100], rowHeights: [40, 40], cells: [[{ text: '品' }, { text: '数' }], [{ text: 'りんご' }, { text: '2' }]] }, { id: 'n1', type: 'text', key: 'note', x: 0, y: 120, text: '注' }],
+        appState: {}, files: {}, template: { name: '表の型', description: '表', tags: ['a,b'], slots: [{ key: 'note', hint: '注の文' }, { key: 'tbl', hint: '中身', what: 'cells' }] } };
+      fs.writeFileSync(fileOf('by-hand'), JSON.stringify(byHand));
+      await menuCmd('new'); await openStored('by-hand');
+      await more('saveTemplate'); await saveIt(); await untilAsked(); await answer('replace'); await closed();
+      check('save: a template written elsewhere, opened and saved again, says of itself what it said, in its own file', JSON.stringify(stored('by-hand')?.template) === JSON.stringify(byHand.template), JSON.stringify(stored('by-hand')?.template));
+
+      // The whole drawing chosen is the whole drawing: what the kind was told goes with it.
+      await menuCmd('new');
+      await apply([{ op: 'mindmap', root: { label: '主題', children: [{ label: '目的' }, { label: '費用' }] } }]);
+      await js(`(() => { const d = window.__konaiDebug.state; d.selectedIds = new Set(d.elements.map((e) => e.id)); })()`);
+      await more('saveTemplate'); await setValue('#template-name', '枝'); await saveIt(); await closed();
+      await menuCmd('new');
+      await more('templates'); await click('#template-list [data-template="枝"]'); await sleep(200); await click('#template-run'); await sleep(600);
+      await more('kinds');
+      const told = await js(`document.getElementById('kind-text').value`);
+      check('save: a drawing of a kind with all of it chosen is saved with its kind: placed, it can be written again', stored('枝')?.appState.kinds?.[0]?.kind === 'mindmap' && told.includes('主題') && told.includes('費用'), told);
+      await key('Escape'); await sleep(200);
+
+      // Two of one name: the one that was opened is the one replaced, and with none opened nobody guesses.
+      fs.rmSync(userTemplates, { recursive: true, force: true });
+      const outside = path.join(profile, 'save-outside');
+      fs.rmSync(outside, { recursive: true, force: true }); fs.mkdirSync(outside, { recursive: true });
+      await menuCmd('new'); await apply(flow);
+      await more('saveTemplate'); await setValue('#template-name', '構成図');
+      await js(`document.getElementById('template-name').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }))`); await sleep(250);
+      const composing = ids();
+      await key('Return'); await closed();
+      check('save: Enter in the name saves, the Enter of a conversion does not', composing === '' && ids() === '構成図.konai', JSON.stringify([composing, ids()]));
+      // (The same drawing goes on, and is a file of its own: read in, it is called by its file's name. A template of a name that is there gets a number.)
+      fs.writeFileSync(path.join(outside, '注文.konai'), await js(`window.__konaiDebug.sceneText()`));
+      fs.copyFileSync(fileOf('構成図'), path.join(outside, 'よそ.konai'));
+      const readIn = async (name) => {
+        stub.nextOpen = { canceled: false, filePaths: [path.join(outside, name)] };
+        await more('settings'); await click('#settings-tabs [data-tab="templates"]'); await sleep(400);
+        await click('#templates-import');
+        await until('the file is taken in', `!!document.querySelector('#settings-pane [data-template-row="${name.replace('.konai', '')}"]')`);
+        stub.nextOpen = null;
+        const row = await js(`document.querySelector('#settings-pane [data-template-row="${name.replace('.konai', '')}"] strong').textContent`);
+        await click('#settings-close'); await sleep(200);
+        return row;
+      };
+      const ordinary = await readIn('注文.konai'), second = await readIn('よそ.konai');
+      check('import: an ordinary drawing is called by its file\'s name though it was saved as a template once; a template whose name is there gets a number', ordinary === '注文' && second === '構成図 2' && stored('よそ').template.name === '構成図 2', JSON.stringify([ordinary, second]));
+      // (Two of one name, as an older konai-draw let them be.)
+      const twin = stored('構成図'); twin.elements = twin.elements.filter((e) => e.key !== 'out'); fs.writeFileSync(fileOf('双子'), JSON.stringify(twin));
+      const firstWas = fs.readFileSync(fileOf('構成図'), 'utf8');
+      await openStored('双子');
+      await apply([{ op: 'create', element: { type: 'text', key: 'added', x: 0, y: 400, text: '足した' } }]);
+      await more('saveTemplate'); await saveIt(); await untilAsked();
+      await until('the picture of the one that goes', `document.querySelector('#template-ask-picture img')?.src.startsWith('data:image/png')`);
+      await shot('save-8-which.png');
+      await answer('replace'); await closed();
+      check('save: of two of one name the one that was opened is replaced, and the other is as it was', fs.readFileSync(fileOf('構成図'), 'utf8') === firstWas && stored('双子').elements.some((e) => e.key === 'added'), ids());
+      await menuCmd('new'); await apply(flow);
+      await more('saveTemplate'); await setValue('#template-name', '構成図'); await saveIt(); await untilAsked();
+      const unclear = await asked();
+      check('save: with none of them opened, none is replaced: another name is asked for', unclear.includes('いくつかあります') && unclear.endsWith('｜別の名前にする'), unclear);
+      await key('Escape'); await sleep(150);
+
+      // Tab goes round in the window, both ways, the question too.
+      const inside = async (n, mods) => { const on = new Set(); for (let i = 0; i < n; i++) { await key('Tab', mods); on.add(await js(`(() => { const a = document.activeElement; return document.getElementById('template-window').contains(a) ? a.id || a.tagName : 'outside'; })()`)); } return [...on]; };
+      const forward = await inside(9), back = await inside(9, ['shift']);
+      check('save: Tab stays in the window and goes through all of it', [forward, back].every((l) => !l.includes('outside') && ['template-name', 'SUMMARY', 'template-cancel', 'template-run', 'template-close'].every((x) => l.includes(x))), JSON.stringify([forward, back]));
+
+      // Another drawing comes while the window is open: it was about the one before, and is closed.
+      stub.nextOpen = { canceled: false, filePaths: [path.join(outside, '注文.konai')] };
+      await menuCmd('open');
+      await until('the other drawing is open', `!!window.__konaiDebug.state.filePath`);
+      stub.nextOpen = null;
+      const overIt = await shown();
+      await more('saveTemplate');
+      check('save: another drawing opened: the window is closed, and opened again it is about that one', overIt === false && (await fields()).name === '構成図', JSON.stringify(await fields()));
+      await key('Escape'); await sleep(200);
+
+      // A folder's of the same name and id stands before the user's: that one is not written over unseen.
+      fs.mkdirSync(path.join(outside, 'konai-draw.templates'));
+      fs.copyFileSync(fileOf('構成図'), path.join(outside, 'konai-draw.templates', '構成図.konai'));
+      fs.rmSync(fileOf('双子'));
+      await apply([{ op: 'create', element: { type: 'text', key: 'more', x: 0, y: 500, text: 'もっと' } }]);
+      await more('saveTemplate'); await saveIt(); await untilAsked();
+      const hidden = await asked();
+      await answer('rename');
+      const offered = (await fields()).name;
+      await saveIt(); await closed();
+      await more('templates');
+      const listed = await js(`[...document.querySelectorAll('#template-list .tpl-name')].map((n) => n.textContent)`);
+      check('save: where a folder\'s template hides the user\'s of that name, another name is asked for, and what was saved is in the list', hidden.includes('この図のフォルダにあるテンプレート') && hidden.endsWith('｜別の名前にする') && offered === '構成図 3' && listed.includes(offered)
+        && fs.readFileSync(fileOf('構成図'), 'utf8') === firstWas, JSON.stringify([hidden, offered, listed]));
+      await key('Escape'); await sleep(200);
+      await menuCmd('new');
+      fs.rmSync(outside, { recursive: true, force: true });
+      fs.rmSync(userTemplates, { recursive: true, force: true });
+    }
+
     await menuCmd('new');
   }
 
@@ -6402,10 +6622,11 @@ module.exports = async (ctx) => {
     const pixels = (r, expr) => js(`new Promise((ok) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0); const at = (px, py) => [...x.getImageData(px, py, 1, 1).data]; ok(${expr}); }; i.src = ${JSON.stringify(r.png)}; })`);
 
     const usual = await exp({});
+    const whole = await exp({ embed: true });
     const [uw, uh] = dims(png(usual));
-    check('export: with nothing said the picture is the drawing at twice its size with 16 px of room, on its paper, and its drawing goes with it', usual.scale === 2 && usual.lowered === false
+    check('export: with nothing said the picture is the drawing at twice its size with 16 px of room, on its paper, and its drawing goes with it only when asked for', usual.scale === 2 && usual.lowered === false
       && Math.abs(uw - (bounds.width + 32) * 2) < 60 && Math.abs(uh - (bounds.height + 32) * 2) < 60 && (await pixels(usual, 'at(2, 2)')).join() === '255,255,255,255'
-      && typeof usual.drawing === 'string' && JSON.parse(usual.drawing).elements.length === usual.elements, JSON.stringify([uw, uh, bounds]));
+      && usual.drawing === null && usual.notCarried === undefined && typeof whole.drawing === 'string' && JSON.parse(whole.drawing).elements.length === whole.elements, JSON.stringify([uw, uh, bounds]));
     if (shotDir) fs.writeFileSync(path.join(shotDir, '1-export-whole.png'), png(usual));
     const bare = await exp({ scale: 1, padding: 0, background: 'transparent' });
     const [bw, bh] = dims(png(bare));
@@ -6418,12 +6639,12 @@ module.exports = async (ctx) => {
     check('export: a ground named is painted, the room asked for is left', (await pixels(cream, 'at(3, 3)')).slice(0, 3).join() !== '255,255,255' && Math.abs(dims(png(cream))[0] - (bounds.width + 80) * 2) < 60);
 
     // A part: the frame named brings what it holds, and nothing else.
-    const part = await exp({ only: ['data'] });
+    const part = await exp({ only: ['data'], embed: true });
     const held = JSON.parse(part.drawing).elements.map((e) => e.key).sort().join();
     const [pw2] = dims(png(part));
     check('export: only a part — a frame named brings what it holds; the picture is that part\'s size and carries only that part', held === 'cache,data,db' && pw2 < uw * 0.6 && part.elements === 3, JSON.stringify([held, pw2, uw]));
     if (shotDir) fs.writeFileSync(path.join(shotDir, '2-export-part.png'), png(part));
-    const two = await exp({ only: ['web', 'api'] });
+    const two = await exp({ only: ['web', 'api'], embed: true });
     check('export: two things named bring the line between them, not the lines that leave the part', JSON.parse(two.drawing).elements.map((e) => e.key).sort().join() === 'api,web,web>api');
     check('export: a name that is none\'s, a scale that cannot be, and an empty drawing are refused with words', /no element nothing/.test((await exp({ only: ['nothing'] })).error) && /scale must be/.test((await exp({ scale: 9 })).error)
       && /empty/.test((await js(`window.__konaiDebug.exportDrawing(JSON.stringify({ type: 'konai-draw', version: 2, elements: [] }), {})`)).error));
@@ -6433,7 +6654,7 @@ module.exports = async (ctx) => {
     // A drawing with a blur does not go with its picture.
     const withBlur = JSON.parse(text);
     withBlur.elements.push({ ...withBlur.elements[0], id: 'blurblurblurblur', key: undefined, type: 'blur', x: 0, y: 0, width: 60, height: 40, labels: undefined });
-    const hidden = await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(JSON.stringify(withBlur))}, {})`);
+    const hidden = await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(JSON.stringify(withBlur))}, { embed: true })`);
     check('export: a drawing with a blur is not carried in its picture', hidden.drawing === null && hidden.notCarried === 'blur' && (await exp({ embed: false })).drawing === null);
 
     // ---- leftovers: the same drawing as an SVG (drawn by the same code, on a context that writes it down) ----

@@ -76,9 +76,9 @@ function build(chunks: readonly PngChunk[]): Uint8Array {
 }
 
 const latin = (s: string): number[] => [...s].map((ch) => ch.charCodeAt(0) & 0xff);
-/** The keyword a text chunk begins with (up to its first zero byte). */
-const keywordOf = (data: Uint8Array): string => { const end = data.indexOf(0); return String.fromCharCode(...data.subarray(0, end < 0 ? data.length : end)); };
-const isMark = (c: PngChunk): boolean => c.type === 'tEXt' && keywordOf(c.data) === MARK_KEYWORD && String.fromCharCode(...c.data.subarray(MARK_KEYWORD.length + 1)).startsWith(EXPORT_MARK);
+/** The keyword a text chunk begins with (up to its first zero byte; PNG allows 79). Somebody else's chunk may be of any length: no more of it is read. */
+const keywordOf = (data: Uint8Array): string => { const head = data.subarray(0, 80), end = head.indexOf(0); return String.fromCharCode(...(end < 0 ? head : head.subarray(0, end))); };
+const isMark = (c: PngChunk): boolean => c.type === 'tEXt' && keywordOf(c.data) === MARK_KEYWORD && String.fromCharCode(...c.data.subarray(MARK_KEYWORD.length + 1, MARK_KEYWORD.length + 1 + EXPORT_MARK.length)) === EXPORT_MARK;
 const isCarried = (c: PngChunk): boolean => c.type === 'iTXt' && keywordOf(c.data) === CARRIED_KEYWORD;
 
 /** Whether konai-draw exported this PNG (it carries the mark). A file that is no whole PNG is not. */

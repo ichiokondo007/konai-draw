@@ -8,7 +8,8 @@ import type { OpenDialogOptions, OpenDialogReturnValue, WebContents } from 'elec
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isPlainFileName } from '../core/library.ts';
-import { MAX_TEMPLATES, PROJECT_TEMPLATES_DIR, TEMPLATE_EXTENSION, USER_TEMPLATES_DIR, readTemplate, templateIdFrom } from '../core/templates.ts';
+import { isRecord } from '../core/scene.ts';
+import { MAX_TEMPLATES, PROJECT_TEMPLATES_DIR, TEMPLATE_EXTENSION, USER_TEMPLATES_DIR, readTemplate, takenInTemplate } from '../core/templates.ts';
 import type { TemplateSource } from '../core/templates.ts';
 import type { TemplateFailure, TemplateFile, TemplatesLoaded } from '../konai-api.ts';
 
@@ -77,6 +78,13 @@ async function writeSafe(file: string, text: string): Promise<void> {
 
 export function registerTemplatesIpc(deps: Deps): void {
   const userDir = deps.userFile(USER_TEMPLATES_DIR);
+  /** What writes new files there, one after another: of two windows that save under one name at once, the second finds the first's file. */
+  let writing: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(job: () => Promise<T>): Promise<T> => {
+    const done = writing.then(job);
+    writing = done.catch(() => undefined);
+    return done;
+  };
 
   // Every template file: the folder's of the open drawing (read only), then the user's.
   ipcMain.handle('templates-load', async (_e, drawing: unknown): Promise<TemplatesLoaded> => {
@@ -84,13 +92,18 @@ export function registerTemplatesIpc(deps: Deps): void {
     return { files: [...await filesIn(at, 'project'), ...await filesIn(userDir, 'user')], projectDir: at };
   });
 
-  // One of the user's templates written (a new one, or over the one of that id).
-  ipcMain.handle('templates-save', async (_e, id: unknown, text: unknown): Promise<{ ok: true } | TemplateFailure> => {
+  // One of the user's templates written: over the one of that id — or a new one (`fresh`), which writes over nothing:
+  // not over a file the page does not know of either (one that cannot be read, one another window saved just now).
+  ipcMain.handle('templates-save', async (_e, id: unknown, text: unknown, fresh: unknown): Promise<{ ok: true } | TemplateFailure> => {
     if (!isId(id) || typeof text !== 'string' || text.length > MAX_TEMPLATE_BYTES) return fail('invalid');
     if (!readTemplate(text, id, 'user')) return fail('テンプレートにする絵がありません');
     try {
-      await writeSafe(path.join(userDir, fileOf(id)), text);
-      return { ok: true };
+      const at = path.join(userDir, fileOf(id));
+      return await inTurn(async () => {
+        if (fresh === true && await fs.stat(at).then(() => true, () => false)) return fail('taken');
+        await writeSafe(at, text);
+        return { ok: true };
+      });
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err));
     }
@@ -106,22 +119,26 @@ export function registerTemplatesIpc(deps: Deps): void {
     }
   });
 
-  // Drawings the user picks, taken in as the user's templates (one of an id that is taken gets a number).
-  ipcMain.handle('templates-import', async (e): Promise<{ ok: true; added: string[] } | TemplateFailure | null> => {
+  // Drawings the user picks, taken in as the user's templates (one of an id or a name that is taken gets a number).
+  ipcMain.handle('templates-import', async (e, seen: unknown): Promise<{ ok: true; added: string[]; renamed: { was: string; name: string }[] } | TemplateFailure | null> => {
     const res = await deps.showOpenDialog({ title: 'テンプレートを読み込む', properties: ['openFile', 'multiSelections'], filters: [{ name: 'konai-draw の図', extensions: [TEMPLATE_EXTENSION] }] }, e.sender);
     if (res.canceled || !res.filePaths.length) return null;
-    const taken = (await filesIn(userDir, 'user')).map((f) => f.id), added: string[] = [];
-    try {
+    const said = (key: string): string[] => (isRecord(seen) && Array.isArray(seen[key]) ? seen[key].filter((v) => typeof v === 'string') : []);
+    try { return await inTurn(async () => {
+      const mine = await filesIn(userDir, 'user'), added: string[] = [], renamed: { was: string; name: string }[] = [];
+      const ids = [...said('ids'), ...mine.map((f) => f.id)], names = [...said('names'), ...mine.map((f) => readTemplate(f.text, f.id, 'user')?.name ?? f.id)];
       for (const picked of res.filePaths) {
         if ((await fs.stat(picked)).size > MAX_TEMPLATE_BYTES) return fail(`${path.basename(picked)} は大きすぎます`);
-        const text = await fs.readFile(picked, 'utf8');
-        const id = templateIdFrom(path.basename(picked, path.extname(picked)), taken);
-        if (!readTemplate(text, id, 'user')) return fail(`${path.basename(picked)} は konai-draw の図として読めません（または空です）`);
-        await writeSafe(path.join(userDir, fileOf(id)), text);
-        taken.push(id);
-        added.push(id);
+        const got = takenInTemplate(await fs.readFile(picked, 'utf8'), path.basename(picked, path.extname(picked)), ids, names);
+        if (!got) return fail(`${path.basename(picked)} は konai-draw の図として読めません（または空です）`);
+        await writeSafe(path.join(userDir, fileOf(got.id)), got.text);
+        ids.push(got.id);
+        names.push(got.name);
+        added.push(got.id);
+        if (got.name !== got.was) renamed.push({ was: got.was, name: got.name });
       }
-      return { ok: true, added };
+      return { ok: true as const, added, renamed };
+    });
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err));
     }

@@ -152,6 +152,13 @@ level .1 (lightest) … .5 (darkest); a bare name is level 4 for lines and text,
 Presets with a colour: {preset:"card", color:"skyBlue"}; presets: single, container (very light), card (light fill,
 dark line), badge (strong fill), icon, pencil (no line, a pencil fill: the area coloured in, as said; with x, y, width,
 height instead of contains, send it behind with reorder to:"back"). Fields beside a preset go over it.`,
+  export: `The export tool writes the drawing to a .png or .svg for people; render is for you to look.
+- A PNG is the picture alone unless you give embed:true: then it carries its drawing, and konai-draw's 開く opens the
+  picture as a drawing that can be changed. Give it when the user wants a picture to edit later (あとで直せる PNG,
+  編集用の図を含める). Who gets such a picture gets the drawing too. The result's carriesDrawing says which it is.
+- A drawing with a blur is never carried (what it hides would go with it), and an SVG carries none: the notes say so.
+- Written over is only what konai-draw exported. Over a PNG that carries its drawing, embed has to be said: true puts the
+  drawing of now in its place, false leaves the picture alone and the drawing in it is lost — ask the user first.`,
   checks: `The result lists warnings — what looks wrong and can be mended in one step, each with how: shapes on top of each other,
 a thing half out of its frame, a label too big, a line across a shape or over a text, texts on each other, a text too
 small, a line's loose end lying on a shape, pins drawn as boxes, a filled shape drawn over the things it holds. Fix every one of them before you render or finish: a drawing with warnings left is not done. otherWarnings: N says that N more

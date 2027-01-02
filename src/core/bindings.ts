@@ -3,12 +3,12 @@
 // nothing (but a shape's connection points, see ports.ts).
 import { hasTip, smoothHandle, splitStretch, stretch, cubicAt, stretchCount, turnedHandles, withHandleMoved, withoutPoint } from './bezier.ts';
 import { arrowheadLength, dotRadius } from './arrowheads.ts';
-import { bounds, drawnPoints } from './elements.ts';
+import { bounds, drawnPoints, hasPoints } from './elements.ts';
 import { cornerRadiusOf } from './look.ts';
 import { distToPolyline, insidePolygon } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { canHoldPorts, portPlace, portPlaces } from './ports.ts';
-import { SIDES, STUB, facingSides, isLaidOut, isShaped, labelInMiddle, lineOutline, outward, routePoints, shaped, wayOf } from './route.ts';
+import { SIDES, STUB, bendHandle, facingSides, isLaidOut, isShaped, labelInMiddle, lineOutline, outward, routePoints, shaped, turnShare, wayOf } from './route.ts';
 import { boxShapeOf, directionOf, shapeOutline } from './shapes.ts';
 import type { RouteEnd } from './route.ts';
 import type { BlockArrowElement, Binding, Box, CurveHandle, DrawElement, FreeshapeElement, ImageElement, LinearElement, MermaidElement, NoteElement, Point, Port, TableElement, ShapeElement, Side } from './types.ts';
@@ -675,6 +675,29 @@ export function throughPoints(el: LinearElement, pts: readonly Point[]): LinearE
   return { ...next, width: b.width, height: b.height };
 }
 
+/** An outline no further in from its box than this is at it: an end there stays as it always was. */
+const AT_BOX = 0.5;
+
+/**
+ * How far in from the middle of each side of the shape's (turned) box its outline is: a triangle's slanted sides, a
+ * box turned aslant. Found as a straight line's end is (see edgePoint). Undefined when it is at the box all round.
+ */
+function insetOf(target: BindableElement, box: Box, gap: number): Record<Side, number> | undefined {
+  // (A turned freeshape's box is that of its points, not of the box its lines end on: as it always was.)
+  if (hasPoints(target)) return undefined;
+  const [cx, cy] = centerOf(target), far = box.width + box.height;
+  const inset = { top: 0, right: 0, bottom: 0, left: 0 };
+  let any = false;
+  for (const side of SIDES) {
+    const [ox, oy] = outward(side);
+    const p = edgePoint(target, [cx + ox * far, cy + oy * far], gap);
+    if (!p) continue;
+    const by = (ox ? box.width : box.height) / 2 + gap - ((p[0] - cx) * ox + (p[1] - cy) * oy);
+    if (by > AT_BOX) { inset[side] = by; any = true; }
+  }
+  return any ? inset : undefined;
+}
+
 /**
  * An elbow or a curve worked out again from its ends: a bound end from its shape's (turned) box, a free end
  * from where it is drawn. The same object when the route has not changed.
@@ -691,7 +714,8 @@ function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableEl
     if (spot) return { point: spot.point, box: null };
     // It names no side but shares the one it leaves by with other lines (see sharedPlaces).
     if (auto && share !== undefined) return { point, box, side: auto, port: sidePoint(target, auto, share, gap) };
-    return { point, box };
+    const inset = box ? insetOf(target, box, gap) : undefined;
+    return inset ? { point, box, inset } : { point, box };
   };
   let a = ends(start, before[0], el.startBinding, place.start, place.startSide), b = ends(end, before[before.length - 1], el.endBinding, place.end, place.endSide);
   // An end tied to a line: at its place on it, or where the other end, a short way out of its side, drops onto it.
@@ -885,6 +909,49 @@ export function updateBoundArrows(elements: readonly DrawElement[], gap: number 
 }
 
 /**
+ * Where the middle section of each elbow in `ids` is (across: its x when it is upright, its y when level) at a bend
+ * of 0 and of 1: what its handle's drag is measured on. Not always the line's own ends: on a slanted side those are
+ * further in (see insetOf). Lines with no middle section are left out.
+ */
+function bendWays(elements: readonly DrawElement[], ids: ReadonlySet<string>): Map<string, [number, number]> {
+  const at = (bend: number): Map<string, Point | null> => new Map(updateBoundArrows(elements.map((e) => (ids.has(e.id) && isLinear(e) ? { ...e, bend } : e)))
+    .flatMap((e) => (ids.has(e.id) && isLinear(e) ? [[e.id, bendHandle(e)] as const] : [])));
+  const low = at(0.25), high = at(0.75), out = new Map<string, [number, number]>();
+  for (const [id, a] of low) {
+    const b = high.get(id);
+    if (!a || !b) continue;
+    const k = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) ? 0 : 1, half = (b[k] - a[k]) / 2;
+    if (half) out.set(id, [a[k] - half, b[k] + half]);
+  }
+  return out;
+}
+
+/** bendWays for one line; null when it has no middle section. */
+export const bendWay = (elements: readonly DrawElement[], id: string): [number, number] | null => bendWays(elements, new Set([id])).get(id) ?? null;
+
+/**
+ * `after` with each elbow that came loose at an end since `before` turning where it turned: a loose end is where it
+ * was drawn, which on a slanted side is not where the turn was measured from (see bendWays). The same list when none did.
+ */
+export function keepTurns(before: readonly DrawElement[], after: DrawElement[]): DrawElement[] {
+  const turns = new Map<string, Point>();
+  before.forEach((was, i) => {
+    const now = after[i];
+    if (was === now || !isLinear(was) || !isLinear(now) || normalizeAngle(was.angle)) return;
+    const at = (was.startBinding && !now.startBinding) || (was.endBinding && !now.endBinding) ? bendHandle(was) : null;
+    if (at) turns.set(now.id, at);
+  });
+  if (!turns.size) return after;
+  const ways = bendWays(after, new Set(turns.keys()));
+  return after.map((el) => {
+    const at = turns.get(el.id), way = ways.get(el.id);
+    if (!at || !way || !isLinear(el)) return el;
+    const bend = turnShare(el, at, way);
+    return Math.abs(bend - el.bend) * Math.abs(way[1] - way[0]) > SAME ? { ...el, bend } : el;
+  });
+}
+
+/**
  * Ends bound to a shape that is not in `elements`, or to something that cannot be bound, come loose;
  * so does an end bound to the same shape as the start. Unchanged elements are the same objects.
  */
@@ -923,7 +990,7 @@ export function unbindMissing(elements: readonly DrawElement[]): DrawElement[] {
     if (start === (el.startBinding ?? null) && end === (el.endBinding ?? null)) return el;
     return { ...el, startBinding: start, endBinding: end };
   });
-  if (!ringed) return out;
+  if (!ringed) return keepTurns(elements, out);
   // Lines tied to lines in a ring: the end that closes it is let go.
   for (let i = 0; i < out.length; i++) {
     const el = out[i];
@@ -932,7 +999,7 @@ export function unbindMissing(elements: readonly DrawElement[]): DrawElement[] {
     const start = loops(el.startBinding), end = loops(el.endBinding);
     if (start || end) out[i] = { ...el, startBinding: start ? null : el.startBinding ?? null, endBinding: end ? null : el.endBinding ?? null };
   }
-  return out;
+  return keepTurns(elements, out);
 }
 
 /**
@@ -944,10 +1011,10 @@ export function remapBindings(copies: readonly DrawElement[], idMap: ReadonlyMap
     const id = b ? idMap.get(b.elementId) : undefined;
     return b && id !== undefined ? { ...b, elementId: id } : null;
   };
-  return copies.map((el) => {
+  return keepTurns(copies, copies.map((el) => {
     if (!isLinear(el) || (!el.startBinding && !el.endBinding)) return el;
     return { ...el, startBinding: remap(el.startBinding), endBinding: remap(el.endBinding) };
-  });
+  }));
 }
 
 /** One end of a line or arrow. */
@@ -974,6 +1041,12 @@ export function moveEnd(el: LinearElement, end: End, p: Point): LinearElement {
   return bindEnd(throughPoints(el, pts), end, null);
 }
 
+/** The line `id` of `elements` with one end let go and put at `p`: an elbow turns where it did when it was tied. */
+export function pullEnd(elements: readonly DrawElement[], id: string, end: End, p: Point): DrawElement | undefined {
+  const loose = keepTurns(elements, elements.map((el) => (el.id === id && isLinear(el) && bindingOf(el, end) ? bindEnd(el, end, null) : el))).find((el) => el.id === id);
+  return loose && isLinear(loose) ? moveEnd(loose, end, p) : loose;
+}
+
 /** The line with one end bound to the shape `targetId`, or loose when it is null. */
 export function bindEnd(el: LinearElement, end: End, targetId: string | null): LinearElement {
   return bindEndTo(el, end, targetId === null ? null : { elementId: targetId });
@@ -990,12 +1063,12 @@ export function bindEndTo(el: LinearElement, end: End, binding: Binding | null):
  */
 export function unbindUnmoved(elements: readonly DrawElement[], ids: ReadonlySet<string>): DrawElement[] {
   const keep = (b: Binding | null | undefined): Binding | null => (b && ids.has(b.elementId) ? b : null);
-  return elements.map((el) => {
+  return keepTurns(elements, elements.map((el) => {
     if (!isLinear(el) || !ids.has(el.id)) return el;
     const start = keep(el.startBinding), end = keep(el.endBinding);
     if (start === (el.startBinding ?? null) && end === (el.endBinding ?? null)) return el;
     return { ...el, startBinding: start, endBinding: end };
-  });
+  }));
 }
 
 /** One waypoint dot of a line: a turn (or a curve's point), or (virtual) a section's middle where one can be added. */
