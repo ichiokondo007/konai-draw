@@ -254,7 +254,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   top: 76px;
   left: 258px;
   /* (With no room for it beside the style panel, left of an open drawer, it lies over the panel: floating.ts.) */
-  width: 236px;
+  width: 250px;
   max-height: calc(100vh - 150px);
   overflow: auto;
   padding: 10px 12px 12px;
@@ -295,7 +295,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #mermaid-editor-status.bad { color: #b42318; }
 #effects {
   top: 76px;
-  left: 506px;
+  left: 520px;
   padding: 10px 12px 12px;
 }
 #effects[hidden] { display: none; }
@@ -305,8 +305,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #effects-grid button[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 #effects-grid svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 #effects-grid svg .ink { fill: currentColor; }
-.palette-modes { display: flex; gap: 3px; margin-bottom: 8px; }
-.palette-modes button { flex: 1; min-width: 0; height: 26px; padding: 0 2px; font-size: 11px; background: var(--hover); white-space: nowrap; }
+/* Each tab is as wide as its name needs (the room left over is shared); with no room for all, a second row. */
+.palette-modes { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 8px; }
+.palette-modes button { flex: 1 0 auto; height: 26px; padding: 0 1px; font-size: 11px; background: var(--hover); white-space: nowrap; }
 .palette-modes button:hover { background: var(--line); }
 .palette-modes button[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .palette-row { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
