@@ -13,6 +13,7 @@ import type { DiscardChoice, OpenedFile, PickedImage, PickedImages, RecentLook, 
 import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
+import { registerAiConnectIpc } from './aiConnect.ts';
 import { addScratchpad, deleteScratchpad, listScratchpad, readScratchpad, setScratchpadThumb } from './scratchpadFiles.ts';
 import { SCRATCHPAD_DIR } from '../core/scratchpad.ts';
 import { registerChatIpc } from './chat.ts';
@@ -172,6 +173,14 @@ if (process.env.KONAI_APP_DATA) app.setPath('userData', process.env.KONAI_APP_DA
 const userFile = (name: string): string => path.join(app.getPath('userData'), name);
 /** This start is the app's — one with a window: not the MCP server, not a render (those are no apps with a drawing of their own, and are not counted). */
 const APP_START = !process.argv.includes('--mcp') && !process.argv.includes('--konai-render');
+// Linux: an AI that starts the MCP server may hand on only a few of its variables (Codex, Claude Desktop) — no DISPLAY,
+// without which no Electron app starts. The server and a render show nothing, so they do without a display then.
+// (Chromium has chosen its platform by now: this same process becomes the program again, told so — its input and output stay.)
+if (process.platform === 'linux' && !APP_START && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY && !process.argv.some((a) => a.startsWith('--ozone-platform'))) {
+  try {
+    process.execve?.(process.execPath, [process.execPath, '--ozone-platform=headless', ...process.argv.slice(1)], process.env);
+  } catch { /* it goes on, and says itself that it has no display */ }
+}
 /** What this start was given besides switches, as written: the drawings to open (konai-draw <drawing>; see below). */
 const START_WORDS = APP_START ? fileArguments(process.argv, !!process.defaultApp) : [];
 /** The first drawing this start was given, as a path (as written, or what a `file:` URL names); null: none. (All of them: START_FILES.) */
@@ -1425,7 +1434,7 @@ ipcMain.handle('confirm-mermaid', async (e, what: unknown): Promise<boolean> => 
 });
 // A short text (the version and build, from the … menu) put on the system clipboard: false when it could not be.
 ipcMain.handle('copy-text', async (_e, text: unknown): Promise<boolean> => {
-  if (typeof text !== 'string' || !text || text.length > 2000) return false;
+  if (typeof text !== 'string' || !text || text.length > 20000) return false;
   try {
     await clipboard.writeText(text);
     return true;
@@ -1440,6 +1449,7 @@ ipcMain.on('edit-command', (e, name: unknown) => {
 const libraryHost = registerLibraryIpc({ userFile, showOpenDialog });
 registerSettingsIpc({ userFile, showOpenDialog, showSaveDialog, folderSettingsAre: libraryHost.folderSettingsAre });
 registerTemplatesIpc({ userFile, showOpenDialog });
+const aiConnect = registerAiConnectIpc({ userFile, appDir: () => (app.isPackaged ? '' : path.dirname(__dirname)), showOpenDialog });
 // The scratchpad (core/scratchpad.ts): things kept to be put into any drawing, one file each in the app's data folder.
 // (The list is the ids and the small pictures; an item's contents are read when it is placed.)
 ipcMain.handle('scratchpad-load', () => listScratchpad(userFile(SCRATCHPAD_DIR)));
@@ -1651,6 +1661,8 @@ app.whenReady().then(async () => {
   }
   // (This start is the app. What an app that was gone in the middle of a write left of the state file is taken away.)
   void tidyLiveState(app.getPath('userData'), Date.now());
+  // (An AI registered with this konai-draw starts the AppImage that was opened last. Nothing waits for it.)
+  void aiConnect.atStart().catch(() => undefined);
   // (And what the conversations of a run before left: before there is a window, so none of this run's is there yet.)
   await tidyChatFiles(userFile('chat'), fs).catch(() => undefined);
   Menu.setApplicationMenu(buildMenu());

@@ -1,6 +1,7 @@
 // The 設定 window (… menu, or ファイル → 設定…): what a new drawing starts as, the themes (the ones that come with
 // konai-draw and the user's own: use, lay on this drawing, copy, change, remove, make from this drawing), the
-// templates, the asset libraries in their order, the fonts in the user's order, how an AI draws, and handing
+// templates, the asset libraries in their order, the fonts in the user's order, joining an AI of the person's (the
+// line to paste, and a try; main/aiConnect.ts), how an AI draws, and handing
 // settings on (written out to a file or into a folder; a file taken in with a choice per item).
 // The settings themselves are core/settings.ts; the main process reads and writes the file (main/settings.ts).
 // Its words are for people who know no technical ones: no ids, no "render", no tokens.
@@ -17,22 +18,25 @@ import type { ImportChoices, ImportPlan, ThemeChoice } from '../core/settingsExc
 import { BUILTIN_THEMES, THEME_ROLES, allThemes, copyTheme, freeThemeId, readTheme, roleStyle, themeFromDrawing, themeNamed } from '../core/theme.ts';
 import type { RoleStyle, Theme, ThemeRole } from '../core/theme.ts';
 import type { FlowDirection } from '../core/types.ts';
-import type { LibraryInfo, SettingsLoaded } from '../konai-api.ts';
+import type { AiPlace, AiTried, LibraryInfo, SettingsLoaded } from '../konai-api.ts';
+import { TRY_WORDS, addLine, desktopEntry, desktopFile, removeLine } from '../core/aiConnect.ts';
+import type { AiName, Shell } from '../core/aiConnect.ts';
 import { readFillDensity } from '../core/look.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
 
-type Tab = 'defaults' | 'themes' | 'templates' | 'libraries' | 'fonts' | 'ai' | 'handon';
+type Tab = 'defaults' | 'themes' | 'templates' | 'libraries' | 'fonts' | 'connect' | 'ai' | 'handon';
 const AI_LABEL = 'AI の描き方';
 const TABS: readonly { id: Tab; label: string }[] = [
   { id: 'defaults', label: '基本' }, { id: 'themes', label: 'テーマ' }, { id: 'templates', label: 'テンプレート' }, { id: 'libraries', label: '素材' },
-  { id: 'fonts', label: 'フォント' }, { id: 'ai', label: AI_LABEL }, { id: 'handon', label: '書き出し・読み込み' },
+  { id: 'fonts', label: 'フォント' }, { id: 'connect', label: 'AI とつなぐ' }, { id: 'ai', label: AI_LABEL }, { id: 'handon', label: '書き出し・読み込み' },
 ];
 /** The sizes of the picture an AI looks at (its long side), by name; another one a settings file says is kept as it is. */
 const RENDER_SIZES: readonly { side: number; label: string }[] = [{ side: 1000, label: '小' }, { side: RENDER_SIDE.usual, label: 'ふつう' }, { side: RENDER_SIDE.max, label: '大' }];
 const sizeName = (side: number, other = ''): string => { const name = RENDER_SIZES.find((s) => s.side === side)?.label ?? other; return name ? `${name}（${side}）` : String(side); };
 const ROLE_LABELS: Readonly<Record<ThemeRole, string>> = { box: '箱', frame: '囲み枠', line: '線・矢印', text: '文字', note: '付箋', accent: '強調' };
 const DIRECTIONS: readonly { id: FlowDirection; label: string }[] = [{ id: 'TB', label: '上から下' }, { id: 'LR', label: '左から右' }, { id: 'BT', label: '下から上' }, { id: 'RL', label: '右から左' }];
+const AIS: readonly { id: AiName; label: string }[] = [{ id: 'claude-code', label: 'Claude Code' }, { id: 'codex', label: 'Codex' }, { id: 'claude-desktop', label: 'Claude Desktop' }];
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 type Child = Node | string | null | undefined | false;
@@ -326,6 +330,7 @@ export function installSettingsWindow(editor: Editor): void {
     if (left === 'gone') say('');
     render();
     if (left === 'gone' && tab === 'ai') void addMissing();
+    if (tab === 'connect') void askPlace();
   }
 
   async function open() {
@@ -344,6 +349,7 @@ export function installSettingsWindow(editor: Editor): void {
     editor.updateUi();
     tabsEl.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
     if (tab === 'ai') void addMissing();
+    if (tab === 'connect') void askPlace();
   }
 
   function close() {
@@ -369,7 +375,7 @@ export function installSettingsWindow(editor: Editor): void {
     }));
     pane.dataset.tab = tab;
     const kids = tab === 'themes' ? (editing ? themeForm(editing.theme) : themeList()) : tab === 'templates' ? editor.templatesPane(say, render) : tab === 'defaults' ? defaultsPane() : tab === 'libraries' ? librariesPane()
-      : tab === 'fonts' ? fontsPane() : tab === 'ai' ? aiPane() : handOnPane();
+      : tab === 'fonts' ? fontsPane() : tab === 'connect' ? connectPane() : tab === 'ai' ? aiPane() : handOnPane();
     pane.replaceChildren(...kids.filter((k) => k !== null && k !== undefined && k !== false));
   }
 
@@ -670,6 +676,108 @@ export function installSettingsWindow(editor: Editor): void {
       state.settingsLayer.mcp.instructions !== state.settings.mcp.instructions && h('p', { class: 'st-help st-over', 'data-over': 'instructions', text: 'この図ではフォルダの設定の指示も効いています（自分の指示より先に AI へ渡ります）。' }),
       h('div', { class: 'st-row st-end' }, saveButton),
     ];
+  }
+
+  // ---- joining an AI ----
+
+  /** How an AI starts this konai-draw; null: not known yet. Asked anew each time the pane is shown. */
+  let place: AiPlace | null = null;
+  let joining: AiName = 'claude-code', shell: Shell = 'powershell', folder: string | null = null;
+  /** The try: under way, or what it came to; null: none yet. */
+  let tried: AiTried | 'now' | null = null;
+  async function askPlace(): Promise<void> {
+    place = api ? await api.aiPlace().catch(() => null) : null;
+    if (!root.hidden && tab === 'connect') {
+      if (api && !place) say('konai-draw の場所を調べられませんでした。設定を開き直してください。', true);
+      render();
+    }
+  }
+  async function copy(words: string, done: string): Promise<void> {
+    if (api && await api.copyText(words).catch(() => false)) say(done);
+    else say('コピーできませんでした。文を選んで、コピーしてください。', true);
+  }
+  async function tryIt(): Promise<void> {
+    if (!api || tried === 'now') return;
+    tried = 'now';
+    say('');
+    render();
+    // (How long it has been waited for, so that it is seen to go on.)
+    const from = Date.now();
+    const clock = setInterval(() => { const el = document.getElementById('settings-connect-clock'); if (el) el.textContent = ` ${Math.round((Date.now() - from) / 1000)} 秒`; }, 1000);
+    const was = [joining, folder].join();
+    const came = await api.aiTry(joining === 'claude-desktop' ? folder : null).catch((err: unknown): AiTried => ({ ok: false, why: 'refused', detail: String(err) }));
+    clearInterval(clock);
+    // (Another AI or folder chosen meanwhile: this says nothing of it.)
+    tried = was === [joining, folder].join() ? came : null;
+    // (The AppImage was moved meanwhile: the text shown is out of date as well.)
+    if (!came.ok && came.why === 'gone') place = { state: 'gone' };
+    if (!root.hidden && tab === 'connect') {
+      render();
+      // (The button was off meanwhile, and the focus with it.)
+      if (document.activeElement === document.body) document.getElementById('settings-connect-try')?.focus();
+    }
+  }
+
+  function connectPane(): Child[] {
+    const intro = h('div', { class: 'st-box' }, h('strong', { text: '右下の「AI」ボタンを使うだけなら、ここでの登録は要りません' }),
+      h('p', { class: 'st-help', text: 'Claude Code を入れてサインインしてあれば、そのまま使えます。下の手順は、Claude Code などの側から konai-draw に図を描かせたいときのものです。' }));
+    if (!place) return [intro];
+    if (place.state === 'portable') return [intro, h('p', { class: 'st-note', id: 'settings-connect-portable', text: 'AI とつなぐには、インストーラー版の konai-draw を使ってください。' })];
+    if (place.state === 'gone') return [intro, h('p', { class: 'st-note', id: 'settings-connect-gone', text: TRY_WORDS.gone })];
+    const at = place;
+    const step = (n: number, words: string) => h('p', { class: 'st-step' }, h('b', { text: `${n}.` }), ` ${words}`);
+    const choice = (id: string, label: string, on: boolean, run: () => void) => {
+      const b = button(label, { 'data-choice': id, 'aria-pressed': String(on), class: 'st-choice' });
+      b.addEventListener('click', () => { run(); tried = tried === 'now' ? tried : null; say(''); render(); pane.querySelector<HTMLElement>(`[data-choice="${id}"]`)?.focus(); });
+      return b;
+    };
+    const act = (label: string, id: string, run: () => void, primary = false, disabled = false) => {
+      const b = button(label, { id, disabled, ...(primary ? { class: 'primary' } : {}) });
+      b.addEventListener('click', run);
+      return b;
+    };
+    const help = (words: string, id = '') => h('p', { class: 'st-help', text: words, ...(id ? { id } : {}) });
+    const text = (words: string) => h('pre', { class: 'st-code', id: 'settings-connect-text', tabindex: '0', text: words });
+    const windows = at.platform === 'win32';
+    const lasting = at.entry === 'taken' ? '設定フォルダに「konai-draw-app」という別の物があるので、今のファイルの場所を入れました。新しい版に替えたら、登録し直してください。'
+      : at.entry === 'failed' ? '設定フォルダに書き込めないので、今のファイルの場所を入れました。新しい版に替えたら、登録し直してください。'
+        : `konai-draw の場所は自動で入ります。${at.entry === 'held' ? '新しい版に替えても、一度開けばそのまま使えます。' : ''}`;
+    const kids: Child[] = [intro, step(1, '使う AI を選ぶ'), h('div', { class: 'st-row' }, ...AIS.map((a) => choice(a.id, a.label, joining === a.id, () => { joining = a.id; })))];
+    if (joining === 'claude-desktop') {
+      const pick = act('選ぶ…', 'settings-connect-folder', () => {
+        void api?.aiFolder().catch(() => null).then((dir) => { if (dir) { folder = dir; tried = tried === 'now' ? tried : null; say(''); render(); } });
+      }, !folder);
+      kids.push(step(2, '図を置くフォルダを選ぶ'), h('div', { class: 'st-row st-middle' }, h('span', { class: 'st-folder', text: folder ?? 'まだ選んでいません' }), pick), help('AI は、このフォルダの中の図だけを読み書きします。'),
+        step(3, '下をコピーして、Claude Desktop の設定ファイルに書き足す'));
+      if (folder) {
+        const entry = desktopEntry(at, folder), whole = desktopEntry(at, folder, true);
+        kids.push(text(entry),
+          h('div', { class: 'st-row st-middle' }, act('コピー', 'settings-connect-copy', () => { void copy(entry, 'コピーしました。設定ファイルの "mcpServers" の { } の中に貼り付けてください。'); }, true), help('"mcpServers" の { } の中に入れます。ほかの物があるときは、間を「,」で区切ります。')),
+          h('div', { class: 'st-row st-middle' }, h('span', { class: 'st-help', text: 'ファイルが空か、まだ無いときは' }), act('全体の文をコピー', 'settings-connect-whole', () => { void copy(whole, 'コピーしました。設定ファイルにそのまま貼り付けてください。'); })),
+          help(`設定ファイル：${desktopFile(at.platform)}　見つからないときは、Claude Desktop の設定の「開発者」から開きます。保存したら、Claude Desktop を終了して開き直します。外すときは、書き足した所を消します。`, 'settings-connect-file'), help(lasting, 'settings-connect-lasting'));
+      } else kids.push(help('フォルダを選ぶと、ここに文が出ます。'));
+    } else {
+      const ai = joining, sh: Shell = windows ? shell : 'sh';
+      const where = sh === 'powershell' ? 'PowerShell ' : sh === 'cmd' ? 'コマンド プロンプト' : 'ターミナル';
+      const line = addLine(ai, at, sh);
+      kids.push(step(2, `下の 1 行をコピーして、${where}に貼り付けて実行する`));
+      if (windows) kids.push(h('div', { class: 'st-row' }, choice('powershell', 'PowerShell', sh === 'powershell', () => { shell = 'powershell'; }), choice('cmd', 'コマンド プロンプト（cmd）', sh === 'cmd', () => { shell = 'cmd'; })));
+      if (line === null) kids.push(h('p', { class: 'st-note', text: 'konai-draw の場所に「%」が入っているので、コマンド プロンプトでは登録できません。PowerShell を選んでください。' }));
+      else {
+        kids.push(text(line),
+          h('div', { class: 'st-row st-middle' }, act('コピー', 'settings-connect-copy', () => { void copy(line, `コピーしました。${where}に貼り付けて、Enter を押してください。`); }, true), help(lasting, 'settings-connect-lasting')),
+          h('div', { class: 'st-row st-middle' }, h('span', { class: 'st-help', text: ai === 'claude-code' ? '「already exists」と出たら登録ずみです。やり直すときは、先に' : 'もう一度実行すると、前の登録と入れ替わります。やめるときは' }),
+            act('登録を外す 1 行をコピー', 'settings-connect-remove', () => { void copy(removeLine(ai), `コピーしました。${where}に貼り付けて、Enter を押すと、登録が外れます。`); })));
+      }
+    }
+    const now = tried;
+    kids.push(step(joining === 'claude-desktop' ? 4 : 3, 'konai-draw の側が動くか試す'),
+      h('div', { class: 'st-row st-middle' }, act(now === 'now' ? '試しています…' : '試す', 'settings-connect-try', () => { void tryIt(); }, false, now === 'now' || (joining === 'claude-desktop' && !folder)),
+        h('span', { id: 'settings-connect-tried', role: 'status', class: now && now !== 'now' ? (now.ok ? 'st-good' : 'st-bad') : '', text: now === 'now' ? '返事を待っています（長くて 60 秒）…' : !now ? '' : now.ok ? '✓ 動きました。' : TRY_WORDS[now.why] }),
+        now === 'now' && h('span', { class: 'st-help', id: 'settings-connect-clock', 'aria-hidden': 'true' })),
+      now && now !== 'now' && !now.ok && !!now.detail && h('details', { class: 'st-help' }, h('summary', { text: '問い合わせるときに伝える内容' }), h('pre', { class: 'st-code', text: now.detail })),
+      help('AI の側に登録できたかは、ここでは分かりません。AI に「konai-draw で四角を 1 つ描いて」と頼んで確かめます。'));
+    return kids;
   }
 
   function saveAi(): Promise<boolean> {

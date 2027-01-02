@@ -30,13 +30,14 @@
 //   - a draft that is left, or whose window closes, has a small picture beside it, which its card shows — and
 //     nothing waits for one that cannot be written; a draft is given a name on its card, and the window that has
 //     it open says so; a text being written in the Mermaid editor is kept, and is there again; the name at the top left opens the list; a closing window waits for the preferences;
-//   - two windows change the settings: neither takes back what the other wrote.
+//   - two windows change the settings: neither takes back what the other wrote;
+//   - an AppImage's lasting entry for AIs is made only by 設定 → AI とつなぐ, and leads to the AppImage opened last.
 // Each start is one step of scripts/works/main.cjs. `npm run works-check`.
 import { spawnSync } from 'node:child_process';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import kept from './noted.cjs';
 
@@ -80,10 +81,10 @@ const ARGS = ['--ozone-platform=headless', '--ozone-override-screen-size=1920,12
 /** Steps that end by being killed: how they end says nothing. */
 const KILLED = new Set(['draw-kill', 'unsaved-kill', 'switch-kill', 'save-kill', 'save-cut', 'save-drawn', 'cut', 'md-new', 'md-new-after', 'md-file', 'md-file-after', 'md-file-again', 'md-draft', 'md-list', 'md-open', 'md-other', 'md-aside', 'md-saved']);
 /** One start of the app over `profile`: step `step` of scripts/works/main.cjs. */
-function start(step, profile) {
+function start(step, profile, more = {}) {
   console.log(`--- ${step} ---`);
   const res = spawnSync(electron, ARGS, {
-    env: { ...process.env, KONAI_STEP: step, KONAI_PROFILE: profile, KONAI_APP_DATA: profile, KONAI_WORKS_WORK: WORK },
+    env: { ...process.env, KONAI_STEP: step, KONAI_PROFILE: profile, KONAI_APP_DATA: profile, KONAI_WORKS_WORK: WORK, ...more },
     encoding: 'utf8', timeout: 180000, killSignal: 'SIGKILL',
   });
   if (res.error || (res.signal && !KILLED.has(step))) check(`${step} step finished`, false, res.error?.message ?? res.signal);
@@ -481,6 +482,34 @@ if (wanted('settings')) {
   const profile = join(dir, 'settings');
   mkdirSync(profile);
   start('settings', profile);
+}
+if (wanted('connect') && process.platform === 'win32') {
+  const profile = join(dir, 'connect-portable');
+  mkdirSync(profile);
+  start('connect-portable', profile, { PORTABLE_EXECUTABLE_FILE: 'C:\\konai-draw-portable.exe' });
+}
+// (A script stands in for the AppImage: to the app, one is a file named by APPIMAGE, with the program inside APPDIR.)
+if (wanted('connect') && process.platform === 'linux') {
+  const profile = join(dir, "connect 図's"), other = join(dir, 'connect-taken');
+  const sh = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
+  const image = (name) => {
+    const file = join(WORK, name);
+    writeFileSync(file, `#!/bin/sh\necho $$ >> ${sh(`${file}.started`)}\nexec ${sh(electron)} ${sh(process.cwd())} "$@"\n`, { mode: 0o755 });
+    return file;
+  };
+  const from = (file) => ({ APPIMAGE: file, APPDIR: dirname(electron) });
+  const one = image('konai 1.AppImage'), two = image('konai 2.AppImage');
+  mkdirSync(profile);
+  start('connect', profile, from(one));
+  rmSync(one);
+  start('connect-after', profile, from(two));
+  mkdirSync(other);
+  start('connect-after-none', other, from(two));
+  check('opened from an AppImage, and AI とつなぐ never shown: no entry is made', !existsSync(join(other, 'konai-draw-app')));
+  start('connect-gone', other, from(two));
+  rmSync(join(other, 'konai-draw-app'));
+  writeFileSync(join(other, 'konai-draw-app'), 'mine');
+  start('connect-taken', other, from(two));
 }
 if (wanted('windows')) {
   const profile = join(dir, 'windows');
