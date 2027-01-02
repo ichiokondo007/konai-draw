@@ -81,6 +81,7 @@ const PART_OF: Readonly<Record<string, string>> = Object.fromEntries(([
   ['checks', ['check', 'warning', 'warnings', 'hint', 'hints']],
   ['themes', ['theme', 'font', 'fonts']],
   ['templates', ['template']],
+  ['export', ['png', 'svg', 'embed', 'picture']],
   ['basics', ['basic', 'key', 'keys', 'file', 'files']],
 ] as [string, string[]][]).flatMap(([part, words]) => words.map((w) => [w, part])));
 

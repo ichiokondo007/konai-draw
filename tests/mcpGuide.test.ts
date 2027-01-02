@@ -93,7 +93,7 @@ test('the guide gives a part by its name or an operation\'s, all of it with no t
     const part = guideText(op, s, []);
     assert.ok('text' in part && part.text.includes(op), op);
   }
-  for (const [word, part] of [[' Ports ', 'ports'], ['WIRING', 'ports'], ['icon', 'diagram'], ['Shape', 'diagram'], ['tableInsert', 'table'], ['color', 'style'], ['Mindmap', 'kinds']] as const) assert.deepEqual(guideText(word, s, []), { text: MANUAL[part] }, word);
+  for (const [word, part] of [[' Ports ', 'ports'], ['WIRING', 'ports'], ['icon', 'diagram'], ['Shape', 'diagram'], ['tableInsert', 'table'], ['color', 'style'], ['Mindmap', 'kinds'], ['PNG', 'export']] as const) assert.deepEqual(guideText(word, s, []), { text: MANUAL[part] }, word);
   const none = guideText('no-such', s, []);
   assert.ok('error' in none && none.error.includes('ports') && none.error.includes('all of it'));
 });
