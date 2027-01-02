@@ -134,6 +134,8 @@ export function stepsOf(lines: readonly string[]): Steps {
 /** One call of the export tool in a record: what was asked for, and what the tool answered. */
 export interface ExportCall {
   file: string;
+  /** Where the picture was asked to go (in the working folder). */
+  to: string;
   only: string[] | null;
   /** `embed` as it was given; null when it was left out. */
   embed: boolean | null;
@@ -145,7 +147,7 @@ export interface ExportCall {
   changedAfter: boolean;
 }
 
-/** A drawing's file as a call names it: beside the working folder's root, without "./". */
+/** A file as a call names it: beside the working folder's root, without "./". */
 const drawingName = (file: string): string => file.replace(/\\/g, '/').replace(/^.*\/work\//, '').replace(/^(\.\/)+/, '');
 
 /** Every export call of a record with its answer, in order. A call without an answer (the session was cut) is left out. */
@@ -167,7 +169,7 @@ export function exportsOf(lines: readonly string[]): ExportCall[] {
       if (call.tool === 'export') {
         const answer = block.is_error === true ? null : parseLine(said);
         out.push({
-          file, only: Array.isArray(call.input.only) ? call.input.only.map(String) : null, embed: typeof call.input.embed === 'boolean' ? call.input.embed : null,
+          file, to: drawingName(str(call.input.path) ?? ''), only: Array.isArray(call.input.only) ? call.input.only.map(String) : null, embed: typeof call.input.embed === 'boolean' ? call.input.embed : null,
           refused: answer ? null : said || 'no answer that can be read',
           path: str(answer?.path), width: num(answer?.width), height: num(answer?.height), bytes: num(answer?.bytes), carries: typeof answer?.carriesDrawing === 'boolean' ? answer.carriesDrawing : null,
           changedAfter: false,

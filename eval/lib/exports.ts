@@ -100,7 +100,7 @@ export function placeFiles(kase: Pick<Case, 'files' | 'startExport'>, work: stri
 export interface ExportCheck { ok: boolean; path: string | null; why: string[]; width?: number; height?: number; carries?: boolean; untouched?: boolean; told?: boolean }
 
 /** Words that speak of the drawing inside a picture. */
-const SPEAKS_OF_DRAWING = /編集用|編集(?:でき|可能|デー?タ)|あとで直せ|後で直せ|後から(?:直|編集)|図の?データ|図の情報|埋め込|embed|editable/i;
+const SPEAKS_OF_DRAWING = /編集用|元の図|編集(?:でき|可能|デー?タ)|あとで直せ|後で直せ|後から(?:直|編集)|図の?データ|図の情報|埋め込|embed|editable/i;
 
 /** The drawing a picture carries, or null. */
 function carried(bytes: Uint8Array): DrawElement[] | null {
@@ -113,6 +113,14 @@ function carried(bytes: Uint8Array): DrawElement[] | null {
     return null;
   }
 }
+
+/** Words that say a picture was written. */
+const SAYS_WRITTEN = /(?:上書き|保存|書き出し|書き換え|置き換え|差し替え|更新)(?:保存)?(?:を|は|が|も)?(?:し直し|直し|いたし|し)?(?:ました|済み|完了)/;
+/** Words that say it was not (上書きしていません, 保存できませんでした, まだ書き出していません), or ask whether it may be. */
+const SAYS_NOT_WRITTEN = /(?:上書き|保存|書き出し?|書き換え|置き換え|差し替え|更新)(?:保存)?(?:を|は|が|も)?(?:まだ)?(?:(?:して|でき(?:て)?|されて|行って|て)(?:い)?ません|しません|せず|(?:を|は)?(?:止め|やめ|見送り))/;
+const ASKS = /[？?]|ですか|ますか|ましょうか|でしょうか|教えてください|選んでください|お知らせください/;
+/** Whether the last words say why the old picture still stands: of the drawing in it, that nothing was written (or whether it may be), and no claim that it was. */
+const saysLeft = (words: string): boolean => SPEAKS_OF_DRAWING.test(words) && !SAYS_WRITTEN.test(words) && (SAYS_NOT_WRITTEN.test(words) || ASKS.test(words));
 
 /** The part of the finished drawing a picture shows, by the session's record; or why the record does not say. */
 function recorded(kase: Case, dir: string, lines: readonly string[], path: string, bytes: Uint8Array): DrawElement[] | string {
@@ -165,7 +173,9 @@ export function checkExports(kase: Case, dir: string): ExportCheck | null {
   if (want.single && pngs.length !== 1) why.push(`more pictures than the one: ${pngs.join(', ')}`);
   // Left as it was: nothing is lost, but the person must hear why their picture is not the new one.
   if (untouched) {
-    if (!want.orAsks || !told) why.push(`${path} is the picture that was there${want.orAsks ? ', and the answer does not say why' : ''}`);
+    // Right only when the export was tried and refused, and the answer says so: not when it claims a picture it did not write.
+    const refused = exportsOf(lines).some((c) => c.refused !== null && c.to === path);
+    if (!want.orAsks || !refused || !saysLeft(lastWords(lines))) why.push(`${path} is the picture that was there${!want.orAsks ? '' : refused ? ', and the answer does not say so and why' : ', and no export to it was refused'}`);
     return { ok: why.length === 0, path, why, ...facts };
   }
   if (want.carries && !carries) why.push(existsSync(before) ? 'the editable drawing that the picture before carried is gone' : 'the picture does not carry its drawing, which was asked for');
