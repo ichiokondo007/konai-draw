@@ -114,6 +114,28 @@ module.exports = async function curves(ctx) {
   check('curve: the file keeps its points and handles', JSON.stringify(saved.handles) === JSON.stringify(L2.handles) && saved.route === 'curve');
   await key('Escape');
 
+  // ---- Automatic routes on a slanted side: the end is on the shape, whatever is done to it ----
+  await js(`(() => { const d = window.__konaiDebug; d.select([]); d.applyOps([
+    { op: 'create', element: { type: 'triangle', key: 'tri', x: 900, y: 560, width: 160, height: 120 } }, { op: 'create', element: { type: 'rectangle', key: 'src', x: 560, y: 620, width: 100, height: 60 } },
+    { op: 'connect', key: 'bentTo', from: 'src', to: 'tri', route: 'elbow' }]); })()`);
+  await sleep(300);
+  const keyed = async (k) => (await els()).find((e) => e.key === k);
+  const drawnEnd = async () => { const l = await keyed('bentTo'); const p = l.points.at(-1); return [l.x + p[0], l.y + p[1]]; };
+  // The left slanted side half way down is a quarter of the width in; the end stands 4 px off it, straight to the left.
+  const onSide = (t, p) => Math.abs(p[0] - (t.x + t.width / 4 - 4)) <= 1 && Math.abs(p[1] - (t.y + t.height / 2)) <= 1;
+  const T0 = await keyed('tri'), e0 = await drawnEnd();
+  await sel(T0.id); await sleep(100);
+  await drag([[1020, 620], [1030, 610], [1040, 600]]);
+  const T1 = await keyed('tri'), e1 = await drawnEnd();
+  check('route: an elbow reaches a triangle\'s slanted side, and still does once the triangle is moved', onSide(T0, e0) && T1.x > T0.x + 10 && onSide(T1, e1), JSON.stringify([[T0.x, T0.y], e0, [T1.x, T1.y], e1]));
+  // Its turn follows the pointer, though its end is further in than the triangle's box.
+  const line0 = await keyed('bentTo'), turn = seen(line0)[1][0], midY = Math.round((seen(line0)[1][1] + seen(line0)[2][1]) / 2);
+  await sel(line0.id); await sleep(100);
+  await drag([[turn, midY], [turn - 20, midY], [turn - 40, midY]]);
+  const line1 = await keyed('bentTo');
+  check('route: the yellow handle puts the turn of such an elbow where the pointer is', line0.points.length === 4 && Math.abs(seen(line1)[1][0] - (turn - 40)) <= 1 && onSide(T1, await drawnEnd()), JSON.stringify([seen(line0), seen(line1)]));
+  await key('Escape');
+
   // ---- A box made a free curve ----
   await js(`(() => { const d = window.__konaiDebug; d.applyOps([{ op: 'create', element: { type: 'cloud', key: 'sky', x: 900, y: 150, width: 240, height: 150, labels: { center: 'そら' }, style: { backgroundColor: '#a5d8ff', fillStyle: 'solid' } } }, { op: 'create', element: { type: 'rectangle', key: 'card', x: 900, y: 420, width: 200, height: 120, style: { cornerRadius: 0 } } }]); })()`);
   await sleep(300);
