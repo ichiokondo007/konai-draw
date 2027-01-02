@@ -190,6 +190,14 @@
     <button id="library-choose" type="button">フォルダを変更…</button>
     <button id="library-refresh" type="button" data-tip="フォルダを読み直す" aria-label="更新">更新</button>
   </div>
+  <!-- The scratchpad (src/editor/scratchpad.ts): things kept to be put into any drawing; the selection dragged here is kept. -->
+  <section id="scratchpad" aria-label="スクラッチパッド">
+    <button id="scratchpad-toggle" type="button" aria-expanded="true" aria-controls="scratchpad-body"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7.5l5 6 5-6z"/></svg>スクラッチパッド</button>
+    <div id="scratchpad-body">
+      <p id="scratchpad-hint">図形を選んで、ここへドラッグすると登録できます。</p>
+      <div id="scratchpad-grid" role="list"></div>
+    </div>
+  </section>
   <div id="library-switch" role="group" aria-label="素材ライブラリ" hidden></div>
   <div id="library-body">
     <nav id="library-crumbs" aria-label="フォルダの場所"></nav>
@@ -229,6 +237,7 @@
   <div class="lib-buttons"><button id="library-rename-cancel" type="button">キャンセル</button><button id="library-rename-save" class="lib-primary" type="submit">保存</button></div>
 </form>
 <div id="library-menu" class="island menu" role="menu" aria-label="素材のメニュー" tabindex="-1" hidden></div>
+<div id="scratchpad-menu" class="island menu" role="menu" aria-label="スクラッチパッドのメニュー" tabindex="-1" hidden></div>
 
 <div id="context-menu" class="island menu" role="menu" aria-label="編集メニュー" tabindex="-1" hidden></div>
 <div id="more-menu" class="island menu" role="menu" aria-label="その他のメニュー" tabindex="-1" hidden></div>

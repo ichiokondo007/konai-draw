@@ -541,6 +541,8 @@ export function installPointer(editor: Editor): void {
         if (!action.moved && Math.hypot(dx, dy) * state.view.zoom < 3) break;
         action.moved = true;
         changeSelected(action.originals, (el) => move(el, dx, dy));
+        // Over the scratchpad, it is shown as taking what is dragged.
+        editor.scratchpadAim(e);
         break;
       }
       case 'endpoint': {
@@ -815,7 +817,11 @@ export function installPointer(editor: Editor): void {
         else editor.setElements(done.originals);
         break;
       case 'move':
-        if (done.moved) editor.commit();
+        // Let go over the scratchpad: what was dragged is kept there, and stays in the drawing where it was.
+        if (done.moved && e?.type === 'pointerup' && editor.scratchpadAim(e)) {
+          editor.setElements(done.originals);
+          void editor.keepInScratchpad();
+        } else if (done.moved) editor.commit();
         else if (done.cellClick && state.selectedIds.size === 1 && state.selectedIds.has(done.cellClick.id)) {
           state.cellSelection = { id: done.cellClick.id, anchor: done.cellClick.cell, focus: done.cellClick.cell };
         }
@@ -842,6 +848,7 @@ export function installPointer(editor: Editor): void {
         else editor.setElements(done.originals);
         break;
     }
+    editor.scratchpadAim(null);
     // Boxes left off during the drag; after the step above is recorded.
     editor.fixTextSizes();
     editor.updateUi();

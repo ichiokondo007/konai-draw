@@ -136,6 +136,8 @@ export function installLibrary(editor: Editor): void {
     if (state.libraryOpen && !loaded) {
       loaded = true;
       load();
+      // The scratchpad is the drawer's first part, and is read with it.
+      editor.showScratchpad();
     }
   }
 

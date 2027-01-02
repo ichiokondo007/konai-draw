@@ -310,6 +310,8 @@ export interface EditorState {
   libraryOpen: boolean;
   /** The chat drawer is open (in the library drawer's place: one of the two at a time). Saved in the preferences. */
   chatOpen: boolean;
+  /** The scratchpad's list is shown in the library drawer (not folded away). Saved in the preferences. */
+  scratchpadOpen: boolean;
   /** The size of the drawer's cards, 70–200px. Saved in the preferences. */
   libraryCardSize: number;
   /** The colour palette is open (beside the style panel). Saved in the preferences. */
@@ -622,6 +624,12 @@ export interface Editor {
   showLibrary(): void;
   /** library.ts: close the drawer when it is open (the chat opens in its place). */
   closeLibrary(): void;
+  /** scratchpad.ts: read the scratchpad's items again and show them (the library drawer was opened). */
+  showScratchpad(): void;
+  /** scratchpad.ts: whether a drag of the selection let go at `e` is over the scratchpad (it is shown as taking it, or not, as asked). */
+  scratchpadAim(e: PointerEvent | null): boolean;
+  /** scratchpad.ts: keep the selection as an item of the scratchpad. */
+  keepInScratchpad(): Promise<void>;
   /** chat.ts: show the chat drawer open or closed as state.chatOpen says (at start-up). */
   showChat(): void;
   /** chat.ts: close the chat drawer when it is open (the library opens in its place). */
@@ -846,6 +854,7 @@ export function createEditor(): Editor {
     lastShape: DEFAULT_SHAPE,
     libraryOpen: false,
     chatOpen: false,
+    scratchpadOpen: true,
     paletteOpen: false,
     paletteMode: 'single',
     libraryCardSize: DEFAULT_CARD_SIZE,
@@ -1566,7 +1575,7 @@ export function createEditor(): Editor {
     recentColors: state.recentColors,
     effectsOpen: state.effectsOpen, currentEffectKind: state.currentEffectKind, windowPositions: state.windowPositions,
     layoutGap: state.layoutGap, layoutDirection: state.layoutDirection, minimapOpen: state.minimapOpen,
-    chatOpen: state.chatOpen,
+    chatOpen: state.chatOpen, scratchpadOpen: state.scratchpadOpen,
   });
   /** The preferences as this window read or last saved them: only what it changes is written (another window may have saved others). Null: not read. */
   let prefsWere: SavedPrefs | null = null;
@@ -1643,6 +1652,9 @@ export function createEditor(): Editor {
     importImages: notInstalled('importImages'),
     showLibrary: notInstalled('showLibrary'),
     closeLibrary: notInstalled('closeLibrary'),
+    showScratchpad: notInstalled('showScratchpad'),
+    scratchpadAim: notInstalled('scratchpadAim'),
+    keepInScratchpad: notInstalled('keepInScratchpad'),
     showChat: notInstalled('showChat'),
     closeChat: notInstalled('closeChat'),
     showPalette: notInstalled('showPalette'),
