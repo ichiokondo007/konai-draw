@@ -68,6 +68,8 @@ export type Cover = Insets;
 export const NO_COVER: Cover = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
 /** The room kept between what lies over the canvas and a drawing put beside it (the toolbar is 70 px high: 84 with this). */
 const COVER_GAP: Insets = { top: 14, right: 48, bottom: 14, left: 48 };
+/** Where the panels at the sides leave little: this gap across instead, for as long as the drawing has this much room. */
+const TIGHT_GAP = 16, TIGHT_ROOM = 160;
 
 const goodInsets = (i: Insets): boolean => finite(i.top, i.right, i.bottom, i.left);
 
@@ -75,17 +77,21 @@ const goodInsets = (i: Insets): boolean => finite(i.top, i.right, i.bottom, i.le
  * The room a drawing is put in on a canvas of `size`, in screen px: inside the insets — a narrow window gives up
  * its insets before the drawing (each at most a quarter of the size) — and clear, by a gap, of what lies over the
  * canvas. Where what lies over it leaves less than a quarter of the size, it is not counted (there is no room
- * beside it).
+ * beside it) — across, only when a smaller gap (`TIGHT_GAP`) does not leave `TIGHT_ROOM` either.
  */
 function roomOf(size: Size, insets: Insets, cover: Cover = NO_COVER): { left: number; top: number; width: number; height: number } {
   const inset = (v: number, of: number): number => Math.min(Math.max(0, v), of / 4);
-  const axis = (from: number, to: number, of: number, coverFrom: number, coverTo: number, gapFrom: number, gapTo: number): [number, number] => {
-    const a = inset(from, of), b = inset(to, of);
-    const ca = Math.max(a, coverFrom > 0 ? coverFrom + gapFrom : 0), cb = Math.max(b, coverTo > 0 ? coverTo + gapTo : 0);
-    return of - ca - cb >= of / 4 ? [ca, of - ca - cb] : [a, of - a - b];
+  /** From where, and how much, clear of the cover by `gap`; null when that leaves less than `least`. */
+  const beside = (a: number, b: number, of: number, coverFrom: number, coverTo: number, gapFrom: number, gapTo: number, least: number): [number, number] | null => {
+    const from = Math.max(a, coverFrom > 0 ? coverFrom + gapFrom : 0), to = Math.max(b, coverTo > 0 ? coverTo + gapTo : 0);
+    return of - from - to >= least ? [from, of - from - to] : null;
   };
-  const [left, width] = axis(insets.left, insets.right, size.width, cover.left, cover.right, COVER_GAP.left, COVER_GAP.right);
-  const [top, height] = axis(insets.top, insets.bottom, size.height, cover.top, cover.bottom, COVER_GAP.top, COVER_GAP.bottom);
+  const a = inset(insets.left, size.width), b = inset(insets.right, size.width), c = inset(insets.top, size.height), d = inset(insets.bottom, size.height);
+  const covered = cover.left > 0 || cover.right > 0;
+  const [left, width] = beside(a, b, size.width, cover.left, cover.right, COVER_GAP.left, COVER_GAP.right, size.width / 4)
+    ?? (covered ? beside(Math.min(a, TIGHT_GAP), Math.min(b, TIGHT_GAP), size.width, cover.left, cover.right, TIGHT_GAP, TIGHT_GAP, TIGHT_ROOM) : null)
+    ?? [a, size.width - a - b];
+  const [top, height] = beside(c, d, size.height, cover.top, cover.bottom, COVER_GAP.top, COVER_GAP.bottom, size.height / 4) ?? [c, size.height - c - d];
   return { left, top, width, height };
 }
 
@@ -157,6 +163,47 @@ export function revealView(box: Box | null, view: View, size: Size, cover: Cover
     scrollY: view.scrollY + shift(y, h, Math.max(0, cover.top), size.height - Math.max(0, cover.bottom), room.top, room.top + room.height) / view.zoom,
   };
   return goodView(moved) ? { view: moved, fits: true } : null;
+}
+
+/** A part of the window from left to right, px: what a panel takes, or what is free. */
+export type Across = readonly [from: number, to: number];
+
+/**
+ * The widest part of a window `width` wide that no panel takes. `panels`: what each takes, the one to give up
+ * first at the end — while less than `least` is free, the last is left out (it then lies over what is shown there).
+ */
+export function freeAcross(width: number, panels: readonly Across[], least: number): Across {
+  for (let n = panels.length; n > 0; n--) {
+    let at = 0, best: Across = [0, 0];
+    for (const [from, to] of [...panels.slice(0, n)].sort((a, b) => a[0] - b[0]).concat([[width, width]])) {
+      if (Math.min(from, width) - at > best[1] - best[0]) best = [at, Math.min(from, width)];
+      at = Math.max(at, to);
+    }
+    if (best[1] - best[0] >= least) return best;
+  }
+  return [0, width];
+}
+
+/** The room kept between a thing brought beside a panel and the panel, where there is that much. */
+const BESIDE_GAP = 12;
+
+/**
+ * The view that brings `box` (what is chosen) out from under the `panels` (screen px) into the `free` part of the
+ * window: the same view when none of them lies over it; else moved only across, only as far as it has to be, at the
+ * same zoom. A box wider than that part fills it — up to its right end, when the box is whole there without the
+ * panel at the left. Null for bad numbers.
+ */
+export function besideView(box: Box | null, view: View, panels: readonly Box[], free: Across): View | null {
+  if (!box || !goodBox(box) || !goodView(view) || !finite(...free) || free[1] <= free[0]) return null;
+  const x = (box.x + view.scrollX) * view.zoom, y = (box.y + view.scrollY) * view.zoom, w = box.width * view.zoom, h = box.height * view.zoom;
+  const eps = 0.5;
+  const hidden = panels.some((p) => x < p.x + p.width - eps && p.x < x + w - eps && y < p.y + p.height - eps && p.y < y + h - eps);
+  if (!hidden) return view;
+  const gap = Math.max(0, Math.min(BESIDE_GAP, (free[1] - free[0] - w) / 2));
+  // (Its two ends' places; the other way round for a box wider than the room.)
+  const ends = [free[0] + gap, free[1] - gap - w];
+  const to = ends[1] < ends[0] && ends[1] >= 0 ? ends[1] : Math.min(Math.max(x, Math.min(...ends)), Math.max(...ends));
+  return Math.abs(to - x) < eps ? view : { ...view, scrollX: view.scrollX + (to - x) / view.zoom };
 }
 
 /** From scene coordinates to the map's px: `scale` map px for a scene px, (x, y) drawn at (offsetX, offsetY). */

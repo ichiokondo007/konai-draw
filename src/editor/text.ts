@@ -178,6 +178,22 @@ export function installText(editor: Editor): void {
     // A turned target always has its centre (see the double-click handler).
     const turn = angle && center ? ` translate(${center[0]}px, ${center[1]}px) rotate(${angle}rad) translate(${-center[0]}px, ${-center[1]}px)` : '';
     textArea.style.transform = `scale(${state.view.zoom})${turn}`;
+    liftOverDrawer(state.background);
+  }
+
+  /**
+   * A text that reaches an open drawer is typed over it, on the paper's colour there: the view does not move under
+   * the typing. (Once done, the text is chosen, and brought beside the drawer: navigator.ts.)
+   */
+  function liftOverDrawer(paper: string) {
+    textArea.classList.remove('over');
+    textArea.style.background = '';
+    const r = textArea.getBoundingClientRect(), from = editor.visibleSize().width;
+    if (from >= window.innerWidth || r.right <= from) return;
+    textArea.classList.add('over');
+    // (A turned one: all of it on the paper's colour.)
+    const at = editor.editing?.angle ? 0 : Math.max(0, from - r.left) / state.view.zoom;
+    textArea.style.background = `linear-gradient(to right, transparent ${at}px, ${paper} ${at}px)`;
   }
 
   /**
@@ -203,6 +219,7 @@ export function installText(editor: Editor): void {
     const angle = normalizeAngle(note.angle);
     const turn = angle ? ` translate(${cx}px, ${cy}px) rotate(${angle}rad) translate(${-cx}px, ${-cy}px)` : '';
     textArea.style.transform = `scale(${state.view.zoom})${turn}`;
+    liftOverDrawer(note.backgroundColor === 'transparent' ? state.background : note.backgroundColor);
   }
 
   /**
@@ -357,7 +374,8 @@ export function installText(editor: Editor): void {
     placeCellHint();
     const text = textArea.value.replace(/\s+$/, '');
     textArea.value = '';
-    textArea.classList.remove('note', 'label');
+    textArea.classList.remove('note', 'label', 'over');
+    textArea.style.background = '';
     textArea.style.textAlign = '';
     textArea.style.caretColor = '';
     const existing = findText(target.id);

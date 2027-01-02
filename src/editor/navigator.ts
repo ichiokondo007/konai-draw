@@ -4,9 +4,9 @@
 // rebuilt without touching it.
 import { unionDrawnBounds } from '../core/fill.ts';
 import {
-  FIT_INSETS, boxInSight, centredView, draggedView, fitView, frameOnMap, fromMap, mapBox, mapShapes, mapTransform, revealView, sceneBounds, toMap, viewBox,
+  FIT_INSETS, besideView, boxInSight, centredView, draggedView, fitView, frameOnMap, freeAcross, fromMap, mapBox, mapShapes, mapTransform, revealView, sceneBounds, toMap, viewBox,
 } from '../core/navigation.ts';
-import type { Cover, MapTransform } from '../core/navigation.ts';
+import type { Across, Cover, MapTransform } from '../core/navigation.ts';
 import type { Box, DrawElement, Size, View } from '../core/types.ts';
 import { MIN_ZOOM } from '../core/view.ts';
 import { $, context2d } from './editor.ts';
@@ -18,6 +18,13 @@ const MAP_SIZE: Size = { width: 240, height: 160 };
 const FRAME_MIN = 6, FRAME_GRIP = 3;
 /** The room kept between a thing put on the canvas and the panels beside it. */
 const PLACE_GAP = 12;
+/** The least the panels have to leave, across: for the whole drawing, and for a thing chosen. With less, a panel lies over it. */
+const FIT_LEAST = 192, CHOSEN_LEAST = 80;
+/**
+ * How long after the last press a chosen thing under a panel is brought beside it, ms: longer than a double click
+ * takes, so its second press is still on the thing the first was on.
+ */
+const REVEAL_WAIT = 500;
 
 export function installNavigator(editor: Editor): void {
   const { state, canvas } = editor;
@@ -74,15 +81,99 @@ export function installNavigator(editor: Editor): void {
   }
 
   /**
+   * The panels over the canvas as they stand, the one to give up first at the end: an open drawer, the style
+   * panel, the palette and the 効果線 window in their usual places (one that was moved is where the person wants it).
+   */
+  function panelsOver(): Box[] {
+    const { width, height } = windowSize(), { right } = covered();
+    const boxes: Box[] = right > 0 ? [{ x: width - right, y: 0, width: right, height }] : [];
+    for (const [id, moved] of [['style-panel', false], ['palette', !!state.windowPositions.palette], ['effects', !!state.windowPositions.effects]] as const) {
+      const el = document.getElementById(id);
+      if (!el || el.hidden || moved) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0) boxes.push({ x: r.left, y: r.top, width: r.width, height: r.height });
+    }
+    return boxes;
+  }
+  const freePart = (panels: readonly Box[], least: number): Across => freeAcross(windowSize().width, panels.map((p): Across => [p.x, p.x + p.width]), least);
+
+  // ---------- a chosen thing under a panel ----------
+
+  /** What is chosen and the panels as they were last seen; a change of these, and nothing else, may move the view. */
+  let sightOf = '';
+  let due = false, pressed = false, adding = false;
+  /** The view as it was when the move became due (at the press that chose, when there was one): another by then, the person moved it, and it stays. */
+  let dueView: View | null = null, pressView: View | null = null;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  const wait = () => {
+    clearTimeout(waiting);
+    waiting = setTimeout(bringBeside, REVEAL_WAIT);
+  };
+
+  /** Called at every draw: when something was chosen, or a panel came or went, the chosen is looked at once things are still. */
+  function watchChosen() {
+    const before = pressView ?? state.view;
+    pressView = null;
+    const some = state.selectedIds.size > 0;
+    const now = some ? `${[...state.selectedIds].join()}|${panelsOver().map((p) => [p.x, p.width].map(Math.round).join()).join(';')}|${window.innerWidth}` : '';
+    if (now === sightOf) return;
+    const first = !sightOf || !some;
+    sightOf = now;
+    // (More chosen with Shift: the choosing goes on, and the view stays.)
+    due = some && (first || !adding);
+    dueView = before;
+    if (due) wait();
+  }
+
+  /** What is chosen, out from under the panels — not while the pointer or an arrow key is down or something is typed: after that; not at all once the person moved the view. */
+  function bringBeside() {
+    if (!due) return;
+    if (state.view !== dueView) {
+      due = false;
+      return;
+    }
+    if (pressed || editor.action || editor.editing || editor.nudging) {
+      wait();
+      return;
+    }
+    due = false;
+    const panels = panelsOver();
+    const to = besideView(sceneBounds(editor.selected(), editor.measure), state.view, panels, freePart(panels, CHOSEN_LEAST));
+    if (!to || to === state.view) return;
+    editor.lendView(to);
+    editor.updateUi();
+    editor.requestDraw();
+  }
+  window.addEventListener('pointerdown', (e) => {
+    pressed = true;
+    pressView = state.view;
+    adding = e.shiftKey;
+    if (due) wait();
+  }, true);
+  const letGo = () => {
+    pressed = false;
+    if (due) wait();
+  };
+  for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, letGo, true);
+  // (The window's own only: a part of the page losing the focus is no letting go.)
+  window.addEventListener('blur', letGo);
+  window.addEventListener('keydown', (e) => {
+    // (Shift held for choosing more repeats its keydown: no key of its own.)
+    if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) adding = false;
+  }, true);
+  window.addEventListener('keyup', () => { if (due) wait(); }, true);
+
+  /**
    * Show the whole drawing (labels and arrowheads too): as big as fits, never over 100 %, beside what lies over
-   * the canvas. With `onlyIfOutside`, only when some of it cannot be seen — off the canvas, under the toolbar,
-   * behind an open panel; a drawing that is merely near an edge stays where it is. False when nothing was changed.
+   * the canvas (the toolbar, an open drawer, the style panel and the windows beside it). With `onlyIfOutside`,
+   * only when some of it cannot be seen — off the canvas, under the toolbar, behind an open panel; a drawing that is merely near an edge stays where it is. False when nothing was changed.
    */
   function fitToScene(onlyIfOutside = false): boolean {
     if (editor.action) return false;
     if (editor.editing) editor.finishEditing();
     const box = sceneBounds(state.elements, editor.measure);
-    const size = windowSize(), cover = covered();
+    const size = windowSize(), free = freePart(panelsOver(), FIT_LEAST);
+    const cover = { ...covered(), left: free[0], right: size.width - free[1] };
     if (!box || (onlyIfOutside && boxInSight(box, state.view, size, cover))) return false;
     const fit = fitView(box, size, FIT_INSETS, cover);
     if (!fit) return false;
@@ -173,6 +264,7 @@ export function installNavigator(editor: Editor): void {
 
   /** The map as it is now: called at the end of every draw of the canvas. Nothing is drawn while it is closed. */
   function drawNavigator() {
+    watchChosen();
     fitButton.disabled = state.elements.length === 0;
     if (panel.hidden === state.minimapOpen) panel.hidden = !state.minimapOpen;
     if (openButton.hidden !== state.minimapOpen) {

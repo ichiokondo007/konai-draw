@@ -228,7 +228,7 @@ export function installLiveSync(editor: Editor): void {
   function follow(box: Box | null, wasEmpty: boolean): number {
     stepView();
     const from = state.view;
-    const watching = shownWhole !== null && (viewMove !== null || JSON.stringify(from) === shownWhole);
+    const watching = shownWhole !== null && (viewMove !== null || JSON.stringify(editor.ownView()) === shownWhole);
     viewMove = null;
     live.viewTo = null;
     const may = state.livePrefs.follow;
@@ -236,7 +236,8 @@ export function installLiveSync(editor: Editor): void {
     let to: View | null = null;
     if (live.follow === 'watching') {
       if (editor.fitToScene(!wasEmpty)) to = state.view;
-      shownWhole = JSON.stringify(state.view);
+      // (A view lent to show a chosen thing beside a panel is not the person's move: navigator.ts.)
+      shownWhole = JSON.stringify(editor.ownView());
     } else {
       shownWhole = null;
       if (live.follow === 'pinned' && box) {
