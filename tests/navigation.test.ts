@@ -337,7 +337,7 @@ test('fitView between panels: a smaller gap where they leave little; not counted
 test('freeAcross: the widest part beside the panels; the last of them is given up while less than asked is free', () => {
   assert.deepEqual(freeAcross(1280, [], 80), [0, 1280]);
   assert.deepEqual(freeAcross(1280, [[770, 1280], [14, 250]], 80), [250, 770]);
-  assert.deepEqual(freeAcross(1280, [[14, 250], [258, 494], [506, 768]], 192), [768, 1280]);
+  assert.deepEqual(freeAcross(1280, [[14, 250], [258, 508], [520, 780]], 192), [780, 1280]);
   // 900 px with a drawer: 140 px are enough for a thing chosen, not for the whole drawing.
   assert.deepEqual(freeAcross(900, [[390, 900], [14, 250]], 80), [250, 390]);
   assert.deepEqual(freeAcross(900, [[390, 900], [14, 250]], 192), [0, 390]);
