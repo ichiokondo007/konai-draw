@@ -99,12 +99,16 @@ export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch, fr
   const font = table && typeof wanted.fontFamily === 'string' && isFontId(wanted.fontFamily) && wanted.fontFamily !== (el.labelFont ?? DEFAULT_FONT) ? { labelFont: wanted.fontFamily } : {};
   // なし for the line reaches the shapes only (anything else would vanish).
   // (A pen stroke that says nothing of なめらか is as drawn: そのまま changes nothing on it.)
-  const props = (STYLE_SECTIONS[el.type] ?? []).filter((p) => p in wanted && fields[p] !== wanted[p] && !(p === 'smooth' && wanted.smooth !== true && fields.smooth !== true) && !CELL_PROPS.includes(p) && !(table && p === 'fontFamily'))
+  // (The size a line's heads have already, picked: still another where they were made bigger or smaller. Not by a style pasted.)
+  const unscaled = (p: StyleProp): boolean => p === 'arrowheadSize' && from === null && el.pxScale !== undefined;
+  const props = (STYLE_SECTIONS[el.type] ?? []).filter((p) => p in wanted && (fields[p] !== wanted[p] || unscaled(p)) && !(p === 'smooth' && wanted.smooth !== true && fields.smooth !== true) && !CELL_PROPS.includes(p) && !(table && p === 'fontFamily'))
     .filter((p) => p !== 'strokeColor' || wanted.strokeColor !== 'transparent' || canDropStroke(el.type));
   if (!props.length && !Object.keys(font).length) return el;
   const patch: StylePatch = {};
   for (const p of props) copyProp(patch, wanted, p);
   const styled = { ...el, ...patch, ...font };
+  // A size picked for the heads is that size, however big the line's were before (see ElementBase.pxScale).
+  if (patch.arrowheadSize !== undefined) delete styled.pxScale;
   // そのまま is the field left out, as a file writes it (never smooth: false).
   const pen: DrawElement = styled;
   if (pen.type === 'freedraw' && 'smooth' in pen && pen.smooth !== true) {

@@ -69,8 +69,7 @@ for (const kind of MERMAID_KINDS) for (const look of LOOKS) {
     const made = createMermaidElement(code, drawn, 0, 0, rng), el: MermaidElement = { ...made, ...look.over, key: 'plan', width: made.width * scale, height: made.height * scale };
     const r = applyOps([el], [{ op: 'mermaid', key: 'plan', release: true }], { measure: tableMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', background: paper, rng });
     assert.ok(r.ok, r.ok ? '' : r.error);
-    // (Laid out anew it is as big as it was drawn.)
-    const painted: Painted[] = paintMermaid(mermaidParts(drawn).parts, el, paper, r.direction || r.kinds?.length ? 1 : scale);
+    const painted: Painted[] = paintMermaid(mermaidParts(drawn).parts, el, paper, scale);
     const ground = (c: string): string => (c === 'transparent' ? paper : c), oneColour = r.warnings.some((w) => w.includes('in another colour than the line'));
 
     // The boxes: each thing's first filled shape is the shape called as the text calls it.

@@ -1,14 +1,14 @@
 // Typing texts and notes: the text box over the canvas, and loading fonts / re-measuring text boxes and notes.
 import { DEFAULT_FONT_SIZE, LINE_HEIGHT, bounds, createElement, measureText, refitTexts } from '../core/elements.ts';
 import { DEFAULT_FONT, cssFont } from '../core/fonts.ts';
-import { DEFAULT_LABEL_SIZE, canHoldLabels, labelArea, labelColor, labelOf, lineLabelLayout, shapeLabelLayout, withLabel } from '../core/labels.ts';
+import { DEFAULT_LABEL_SIZE, canHoldLabels, labelArea, labelColor, labelOf, lineLabelLayout, paddingOf, shapeLabelLayout, withLabel } from '../core/labels.ts';
 import type { LabelSlot } from '../core/labels.ts';
 import { centerOf, keepTurnedCorner, normalizeAngle } from '../core/rotate.ts';
 import { returnsToSelection } from '../core/tools.ts';
 import { toScreen } from '../core/view.ts';
 import { NOTE_DATE_SIZE, NOTE_PADDING, fitNote, noteDate, noteLines, refitNotes } from '../core/wrap.ts';
 import { fontFor } from '../render.ts';
-import { TABLE_PAD_X, cellBox, cellFont, cellLines, forgetCellLines, insertRow, refitTables, tableFont, tableFontSize, tableLineHeight, updateCells } from '../core/table.ts';
+import { cellBox, cellFont, cellLines, forgetCellLines, insertRow, refitTables, tableFont, tableFontSize, tableLineHeight, tablePadX, updateCells } from '../core/table.ts';
 import type { CellRef } from '../core/table.ts';
 import type { DrawElement, NoteElement, TableElement, TextElement } from '../core/types.ts';
 import type { MermaidStore } from '../mermaidStore.ts';
@@ -232,7 +232,7 @@ export function installText(editor: Editor): void {
     const text = textArea.value || ' ';
     const layout = slot === 'line'
       ? (el.type === 'line' || el.type === 'arrow' ? lineLabelLayout({ ...el, label: text }, editor.measure) : null)
-      : canHoldLabels(el) ? shapeLabelLayout(labelArea(el, slot, editor.measure), slot, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, editor.measure) : null;
+      : canHoldLabels(el) ? shapeLabelLayout(labelArea(el, slot, editor.measure), slot, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, editor.measure, paddingOf(el)) : null;
     if (!layout) return;
     const left = layout.align === 'left' ? layout.x : layout.align === 'right' ? layout.x - layout.width : layout.x - layout.width / 2;
     const r = canvas.getBoundingClientRect();
@@ -267,7 +267,7 @@ export function installText(editor: Editor): void {
     const b = cellBox(table, cell.row, cell.col);
     const lines = Math.max(1, cellLines(table, cell.row, cell.col, editor.measure).length);
     const lineHeight = tableLineHeight(table);
-    const left = b.x + TABLE_PAD_X, top = b.y + b.height / 2 - (lines * lineHeight) / 2;
+    const left = b.x + tablePadX(table), top = b.y + b.height / 2 - (lines * lineHeight) / 2;
     const r = canvas.getBoundingClientRect();
     const [sx, sy] = toScreen(state.view, left, top);
     textArea.style.left = `${r.left + sx}px`;
@@ -277,7 +277,7 @@ export function installText(editor: Editor): void {
     textArea.style.textAlign = f.align;
     textArea.style.color = 'transparent';
     textArea.style.caretColor = labelColor(table);
-    textArea.style.width = `${Math.max(4, b.width - TABLE_PAD_X * 2)}px`;
+    textArea.style.width = `${Math.max(4, b.width - tablePadX(table) * 2)}px`;
     textArea.style.height = `${lines * lineHeight}px`;
     const angle = normalizeAngle(table.angle);
     const [cx, cy] = centerOf(table);

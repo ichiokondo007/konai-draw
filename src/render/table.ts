@@ -2,7 +2,7 @@
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
 import { cssFont } from '../core/fonts.ts';
-import { TABLE_PAD_X, TAB_DEPTH, TAB_GAP, bodyBox, cellBox, cellFont, cellLines, cellTextColor, rangeBox, tableLineHeight } from '../core/table.ts';
+import { TAB_DEPTH, TAB_GAP, bodyBox, cellBox, cellFont, cellLines, cellTextColor, rangeBox, tableLineHeight, tablePadX } from '../core/table.ts';
 import type { CellRange, CellRef } from '../core/table.ts';
 import { centerOf, normalizeAngle } from '../core/rotate.ts';
 import { ACCENT } from './shared.ts';
@@ -88,7 +88,7 @@ function drawCellTexts(ctx: CanvasRenderingContext2D, el: TableElement, hide: Ce
     ctx.font = `${f.italic ? 'italic ' : ''}${f.bold ? 'bold ' : ''}${cssFont(f.size, f.family)}`;
     ctx.textAlign = f.align;
     ctx.fillStyle = cellTextColor(el, r, c);
-    const tx = f.align === 'left' ? b.x + TABLE_PAD_X : f.align === 'right' ? b.x + b.width - TABLE_PAD_X : b.x + b.width / 2;
+    const tx = f.align === 'left' ? b.x + tablePadX(el) : f.align === 'right' ? b.x + b.width - tablePadX(el) : b.x + b.width / 2;
     const top = b.y + b.height / 2 - (lines.length * lineHeight) / 2;
     lines.forEach((text, i) => ctx.fillText(text, tx, top + i * lineHeight + lineHeight / 2));
   }));

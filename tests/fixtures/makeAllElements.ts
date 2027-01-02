@@ -31,7 +31,7 @@ export const SAMPLE_FILES: Files = { [FILE_ID]: { mimeType: 'image/png', dataURL
  * Every field of an element type, optional ones included, except `groupIds` and `key`: most elements are in no
  * group, have no key and are no special shape, and a file leaves the fields out then. They are filled on some elements (see the entries).
  */
-type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape' | 'direction' | 'ports' | 'cornerRadius' | 'fillDensity' | 'fillAngle' | 'handles'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape; direction?: BraceDirection; ports?: Port[]; cornerRadius?: number; fillDensity?: FillDensity; fillAngle?: number; handles?: (CurveHandle | null)[] }, 'groupIds' | 'key' | 'shape' | 'direction' | 'ports' | 'cornerRadius' | 'fillDensity' | 'fillAngle' | 'handles'>;
+type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape' | 'direction' | 'ports' | 'cornerRadius' | 'pxScale' | 'fillDensity' | 'fillAngle' | 'handles'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape; direction?: BraceDirection; ports?: Port[]; cornerRadius?: number; pxScale?: number; fillDensity?: FillDensity; fillAngle?: number; handles?: (CurveHandle | null)[] }, 'groupIds' | 'key' | 'shape' | 'direction' | 'ports' | 'cornerRadius' | 'pxScale' | 'fillDensity' | 'fillAngle' | 'handles'>;
 
 /**
  * One element of each kind with every field filled, optional ones included. Each entry is typed as

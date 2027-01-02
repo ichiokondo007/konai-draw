@@ -10,7 +10,7 @@ import type { MeasureFn, Rng } from './elements.ts';
 import { DEFAULT_FONT } from './fonts.ts';
 import { withoutClosingRepeats } from './freeshape.ts';
 import { LABEL_PADDING, canHoldLabels, labelColor, lineLabelLayout } from './labels.ts';
-import { cornerPatch, withCorner } from './look.ts';
+import { MAX_PX_SCALE, cornerPatch, withCorner } from './look.ts';
 import { WORDS_MIDDLE, inkForBoth, releasedFill, releasedWidth } from './mermaidPaint.ts';
 import type { Painted, PaintedShape } from './mermaidPaint.ts';
 import type { MermaidShapePart, MermaidTextPart, MermaidThing } from './mermaidParts.ts';
@@ -87,6 +87,8 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
   const { paper, measure, rng } = options, font = el.labelFont ?? DEFAULT_FONT;
   const parts = { width: drawn.width, height: drawn.height, parts: drawn.painted.map((q): Shape | Text => (q.type === 'text' ? { ...q.part, color: q.color, on: q.on } : { ...q.part, ...(q.d !== undefined && q.part.form === 'path' ? { d: q.d } : {}), paint: q } as Shape)) };
   const scale = Math.min(el.width / parts.width, el.height / parts.height);
+  // (The fixed px of konai's shapes, as much bigger or smaller; exactly 1:1 they are as they are.)
+  const px = Math.abs(scale - 1) < 1e-6 ? 1 : Math.min(MAX_PX_SCALE, scale), padding = LABEL_PADDING * px, own = px === 1 ? {} : { pxScale: px };
   const left = el.x + (el.width - parts.width * scale) / 2, top = el.y + (el.height - parts.height * scale) / 2;
   const at = ([x, y]: Point, dx = 0, dy = 0): Point => [left + (x + dx) * scale, top + (y + dy) * scale];
   const placed = (b: Box, dx: number, dy: number): Box => { const [x, y] = at([b.x, b.y], dx, dy); return { x, y, width: b.width * scale, height: b.height * scale }; };
@@ -142,13 +144,13 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
   const closed = (f: Figure): boolean => f.form !== 'strokes' || f.strokes[0].closed;
 
   function boxShape(type: ShapeElement['type'], b: Box, p: Shape, radius = 0): ShapeElement {
-    const made = { ...createElement(type, b.x, b.y, styleOf(p), rng), width: b.width, height: b.height, seed: p.seed };
-    return radius > 0.5 && type === 'rectangle' ? withCorner(made, cornerPatch(Math.min(200, radius))) : made;
+    const made = { ...createElement(type, b.x, b.y, styleOf(p), rng), width: b.width, height: b.height, seed: p.seed, ...own };
+    return radius > 0.5 * px && type === 'rectangle' ? withCorner(made, cornerPatch(Math.min(200, radius))) : made;
   }
   /** A line through these points (scene), its curves kept. */
   function lineThrough(type: 'line' | 'arrow', s: PathStroke, style: Partial<ElementStyle>, seed: number): LinearElement {
     const points = s.closed ? [...s.points, s.points[0]] : s.points;
-    const line = { ...createElement(type, points[0][0], points[0][1], { ...style, backgroundColor: 'transparent' }, rng), seed };
+    const line = { ...createElement(type, points[0][0], points[0][1], { ...style, backgroundColor: 'transparent' }, rng), seed, ...own };
     const made = throughPoints(line, points);
     if (!s.handles) return { ...made, corners: points.length > 2 ? 'round' : 'sharp' };
     return { ...made, route: 'curve', handles: [...s.handles, ...(s.closed ? [null] : [])] };
@@ -159,7 +161,7 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
     const near = (x: number, y: number): boolean => s.points.some((q) => Math.hypot(q[0] - x, q[1] - y) < Math.min(b.width, b.height) * 0.1);
     if (Math.abs(area / (b.width * b.height) - 0.5) < 0.06 && near(b.x + b.width / 2, b.y) && near(b.x, b.y + b.height / 2)) return boxShape('diamond', b, p);
     const [ox, oy] = s.points[0], points = s.points.map(([x, y]): Point => [x - ox, y - oy]);
-    const shape = { ...createElement('freeshape', ox, oy, styleOf(p), rng), points, width: b.width, height: b.height, seed: p.seed };
+    const shape = { ...createElement('freeshape', ox, oy, styleOf(p), rng), points, width: b.width, height: b.height, seed: p.seed, ...own };
     return s.handles ? { ...shape, form: 'curve', handles: [...s.handles] } : { ...shape, form: 'straight', handPoints: points.map((q): Point => [...q]) };
   }
   /** A shape as elements: usually one; a path of several strokes, one each. */
@@ -224,7 +226,7 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
     const main = figures.reduce<(typeof figures)[number] | null>((best, x) => (areaOf(x) > (best ? areaOf(best) * 1.01 : 0) ? x : best), null);
     const rest = figures.flatMap((x): DrawElement[] => {
       if (!main || x === main) return [];
-      const same = (b: Box): boolean => Math.abs(b.x - main.f.box.x) + Math.abs(b.y - main.f.box.y) + Math.abs(b.width - main.f.box.width) + Math.abs(b.height - main.f.box.height) < 1;
+      const same = (b: Box): boolean => Math.abs(b.x - main.f.box.x) + Math.abs(b.y - main.f.box.y) + Math.abs(b.width - main.f.box.width) + Math.abs(b.height - main.f.box.height) < px;
       // The outline drawn once more adds nothing.
       const f: Figure = x.f.form === 'strokes' ? { ...x.f, strokes: x.f.strokes.filter((s) => !(s.closed && same(boxOfPoints(s.points)))) } : x.f;
       return shapes(x.p, f);
@@ -241,7 +243,7 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
     const b = main!.f.box;
     // One text in the middle is the shape's label, if it stays on its lines there.
     const [only] = words, widest = only ? Math.max(...only.text.split('\n').map((l) => measure(l, only.size, font))) : 0;
-    const room = (b.width - 2 * LABEL_PADDING - 0.5) / (widest || 1);
+    const room = (b.width - 2 * padding - 0.5 * px) / (widest || 1);
     const centred = words.length === 1 && only.anchor === 'middle' && Math.abs(only.x - b.x - b.width / 2) < 2 * scale && Math.abs(only.y - b.y - b.height / 2) < 2 * scale;
     const ink = centred && room >= SHRINK && canHoldLabels(body) ? inkWith(main!.p, words) : null, labelled = ink !== null;
     let box: DrawElement = body;
@@ -286,7 +288,7 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
       if (!mine.shapes.some((p) => has(p.role, 'actor-man'))) return putBox(mine, key, group)?.el ?? null;
       // A figure of lines: konai's person, its name under it.
       const words = wordsOf(mine.texts), b = union(mine.shapes.flatMap((p) => { const f = figure(p); return f ? [f.box] : []; }));
-      const size = words[0]?.size ?? 14 * scale, wide = Math.max(b.width, 48 * scale, ...words.flatMap((w) => w.text.split('\n').map((l) => measure(l, w.size, font) + 2 * LABEL_PADDING + 1)));
+      const size = words[0]?.size ?? 14 * scale, wide = Math.max(b.width, 48 * scale, ...words.flatMap((w) => w.text.split('\n').map((l) => measure(l, w.size, font) + 2 * padding + px)));
       const tall = Math.max(b.height, ...words.map((w) => w.y + (w.text.split('\n').length * size * LINE_HEIGHT) / 2 - b.y));
       const body = mine.shapes.find((p) => p.form === 'ellipse') ?? mine.shapes[0], own = inkWith(body, words, body.paint.fill === null || body.paint.paper ? undefined : [body.paint.ground ?? body.paint.fill]);
       const person: ShapeElement = { ...boxShape('rectangle', { x: b.x + b.width / 2 - wide / 2, y: b.y, width: wide, height: tall }, body), ...(own === null ? {} : { strokeColor: own }), shape: 'person', ...(words.length && own !== null ? { labels: { center: words.map((w) => w.text).join('\n') }, labelSize: size, labelFont: font } : {}) };
@@ -411,7 +413,7 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
     let line: LinearElement = lineThrough(type, stroke, styleOf(way), way.seed);
     // (A line's label is in its colour: words in another stand by themselves.)
     const ink = words && !self ? inkWith(way, label) : null, mine = ink !== null;
-    line = { ...line, ...(ink === null ? {} : { strokeColor: ink }), startArrowhead: heads.start, endArrowhead: heads.end, arrowheadSize: scale < 1.6 ? 'small' : 'medium',
+    line = { ...line, ...(ink === null ? {} : { strokeColor: ink }), startArrowhead: heads.start, endArrowhead: heads.end, arrowheadSize: 'small',
       ...(words && !self && mine ? { label: words, labelSide: isMessage ? 'beside' : 'on', labelSize: (label[0]?.size ?? 14 * scale), labelFont: font } : {}) };
     if (words && !self && mine && !isMessage && label.length) seen.set(line.id, [label[0].x, label[0].y]);
     if (self && from) line = inGroup(line, groupOf(from));

@@ -14,6 +14,8 @@ const isLabelPos = (v: unknown): v is LabelPos => LABEL_POSITIONS.some((p) => p 
 
 /** Space between a shape's edge and its texts. */
 export const LABEL_PADDING = 8;
+/** That space in this element. */
+export const paddingOf = (el: { pxScale?: number }): number => LABEL_PADDING * (el.pxScale ?? 1);
 /** The sides' and corners' texts are this much the size of the middle one. */
 const EDGE_SCALE = 0.7;
 export const DEFAULT_LABEL_SIZE = 20;
@@ -60,13 +62,13 @@ export interface LabelLayout {
 /**
  * A shape's text at `pos` laid out in its (unturned) `box`. The middle one wraps to the width inside the
  * padding and sits in the middle both ways; the others keep their own lines, are EDGE_SCALE the size, and are
- * tucked into their corner or side inside the padding.
+ * tucked into their corner or side inside the padding (`padding`: an element's own, paddingOf).
  */
-export function shapeLabelLayout(box: Box, pos: LabelPos, text: string, size: number, font: string, measure: MeasureFn): LabelLayout {
+export function shapeLabelLayout(box: Box, pos: LabelPos, text: string, size: number, font: string, measure: MeasureFn, padding = LABEL_PADDING): LabelLayout {
   const center = pos === 'center';
   const fontSize = center ? size : Math.round(size * EDGE_SCALE * 10) / 10;
   const m = (line: string) => measure(line, fontSize, font);
-  const inner = Math.max(1, box.width - LABEL_PADDING * 2);
+  const inner = Math.max(1, box.width - padding * 2);
   const lines = center ? wrapText(text, inner, m) : text.split('\n');
   const lineHeight = fontSize * LINE_HEIGHT;
   const total = lines.length * lineHeight;
@@ -75,8 +77,8 @@ export function shapeLabelLayout(box: Box, pos: LabelPos, text: string, size: nu
   const top = pos === 'top' || pos === 'topLeft' || pos === 'topRight';
   const bottom = pos === 'bottom' || pos === 'bottomLeft' || pos === 'bottomRight';
   const align = left ? 'left' : right ? 'right' : 'center';
-  const x = left ? box.x + LABEL_PADDING : right ? box.x + box.width - LABEL_PADDING : box.x + box.width / 2;
-  const y = top ? box.y + LABEL_PADDING : bottom ? box.y + box.height - LABEL_PADDING - total : box.y + box.height / 2 - total / 2;
+  const x = left ? box.x + padding : right ? box.x + box.width - padding : box.x + box.width / 2;
+  const y = top ? box.y + padding : bottom ? box.y + box.height - padding - total : box.y + box.height / 2 - total / 2;
   const width = center ? inner : Math.max(fontSize, ...lines.map(m));
   return { lines, fontSize, fontFamily: font, align, x, y, width, lineHeight };
 }
@@ -125,14 +127,16 @@ export function lineLabelLayout(el: LinearElement, measure: MeasureFn): LabelLay
   const total = lines.length * lineHeight;
   const width = Math.max(fontSize, ...lines.map((l) => measure(l, fontSize, font)));
   const [ax, ay] = mid.at;
-  const base = { lines, fontSize, fontFamily: font, width, lineHeight };
+  const base = { lines, fontSize, fontFamily: font, width, lineHeight }, gap = LINE_LABEL_GAP * (el.pxScale ?? 1);
   if (el.labelSide === 'on') return { ...base, align: 'center', x: ax, y: ay - total / 2 };
-  if (mid.level) return { ...base, align: 'center', x: ax, y: ay - LINE_LABEL_GAP - total };
-  return { ...base, align: 'left', x: ax + LINE_LABEL_GAP, y: ay - total / 2 };
+  if (mid.level) return { ...base, align: 'center', x: ax, y: ay - gap - total };
+  return { ...base, align: 'left', x: ax + gap, y: ay - total / 2 };
 }
 
+/** The biggest words a file may give. */
+export const MAX_LABEL_SIZE = 400;
 /** A size of words as a file may give it. */
-export const isSize = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 400;
+export const isSize = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= MAX_LABEL_SIZE;
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= MAX_LABEL;
 
 /** A shape's label fields read from a file: known positions with text only, a positive size, a known font. */
@@ -217,7 +221,7 @@ export function labelBoxes(el: DrawElement, measure: MeasureFn): Box[] {
     const text = el.labels[pos];
     if (!text) continue;
     // The middle text goes where the shape has room for it (its own form, its ports' names).
-    const b = layoutBox(shapeLabelLayout(pos === 'center' ? labelArea(el, pos, measure) : box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure));
+    const b = layoutBox(shapeLabelLayout(pos === 'center' ? labelArea(el, pos, measure) : box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure, paddingOf(el)));
     if (!angle) { out.push(b); continue; }
     const corners: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]].map((p): Point => rotatePoint([p[0], p[1]], c, angle));
     const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
@@ -260,7 +264,7 @@ export function labelsFit(el: DrawElement, measure: MeasureFn): boolean {
   const shape = boxShapeOf(el), text = el.labels.center;
   if (!shape || !text) return true;
   const area = shapeTextBox(shape, bounds(el), directionOf(el));
-  return holds(grown(area), layoutBox(shapeLabelLayout(area, 'center', text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure)));
+  return holds(grown(area), layoutBox(shapeLabelLayout(area, 'center', text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure, paddingOf(el))));
 }
 
 /**
