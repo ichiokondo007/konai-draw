@@ -93,7 +93,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 /* A name too long for one line: smaller, on two lines, then cut short (set from the page). */
 #doc-name.long { font-size: 17px; line-height: 1.3; }
 #doc-name.long #doc-name-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-@media (max-width: 759.98px) { #doc-name { height: 46px; font-size: 22px; } #doc-name.long { font-size: 15px; } }
+@media (max-width: 899.98px) { #doc-name { height: 46px; font-size: 22px; } #doc-name.long { font-size: 15px; } }
 
 /* Top bars: undo / redo, then the toolbar, centred together */
 #topbar {
@@ -143,8 +143,8 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #shape-button svg[data-shape]:not(.shown) { display: none; }
 #toolbar #shape-menu-button { width: 16px; margin-left: -2px; }
 #toolbar #shape-menu-button svg { width: 10px; height: 20px; }
-/* Seventeen buttons at 46px leave too little room in a narrow window: back to 36px there, a little closer together. */
-@media (max-width: 759.98px) {
+/* At 46px the bars are 883px wide: in a narrower window back to 36px, a little closer together. */
+@media (max-width: 899.98px) {
   #toolbar, #history { gap: 1px; }
   #toolbar button, #history button { width: 36px; height: 36px; }
   #toolbar svg, #history svg { width: 20px; height: 20px; }
@@ -253,9 +253,8 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #palette {
   top: 76px;
   left: 258px;
+  /* (With no room for it beside the style panel, left of an open drawer, it lies over the panel: floating.ts.) */
   width: 236px;
-  /* Never under the library drawer in a narrow window: it scrolls sideways there instead. */
-  max-width: calc(100vw - var(--drawer-width, 0px) - 282px);
   max-height: calc(100vh - 150px);
   overflow: auto;
   padding: 10px 12px 12px;
@@ -438,7 +437,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 /* With no room in the row (a narrow window, a drawer beside the bars): at the bottom left, smaller. */
 #zoom-bar.low { top: auto; left: 14px; bottom: 14px; padding: 4px; }
 #zoom-bar.low button { min-width: 34px; height: 34px; padding: 0 6px; }
-@media (max-width: 759.98px) { #zoom-bar:not(.low) button { height: 36px; } }
+@media (max-width: 899.98px) { #zoom-bar:not(.low) button { height: 36px; } }
 #zoom-reset { font-variant-numeric: tabular-nums; }
 /* In the row the figure keeps its width (90%, 100%, 110%): what stands right of the bars does not shift. */
 #zoom-bar:not(.low) #zoom-reset { min-width: 54px; }
@@ -486,6 +485,8 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   transform-origin: 0 0;
   user-select: text;
 }
+/* Typed over an open drawer (text.ts). */
+#text-editor.over { z-index: 3; }
 /* A note's text wraps in the box as wrapText draws it: at spaces, after hyphens and between Japanese
    characters, never before closing punctuation or small kana (strict) nor after opening brackets;
    a word wider than the line split anywhere. */

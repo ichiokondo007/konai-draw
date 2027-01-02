@@ -4,7 +4,7 @@ import { applyOps } from '../src/core/ops.ts';
 import { DEFAULT_STYLE } from '../src/core/elements.ts';
 import { toScene, toScreen } from '../src/core/view.ts';
 import {
-  FIT_INSETS, boxInRoom, boxInSight, boxInView, centredView, draggedView, fitView, frameOnMap, fromMap, mapBox, mapShapes, mapTransform,
+  FIT_INSETS, besideView, freeAcross, boxInRoom, boxInSight, boxInView, centredView, draggedView, fitView, frameOnMap, fromMap, mapBox, mapShapes, mapTransform,
   readNavigatorPrefs, revealView, sceneBounds, toMap, viewBox,
 } from '../src/core/navigation.ts';
 import type { Box, DrawElement, View } from '../src/core/types.ts';
@@ -320,4 +320,44 @@ test('the preference: the map is closed unless it was left open', () => {
   assert.deepEqual(readNavigatorPrefs({}), { minimapOpen: false });
   assert.deepEqual(readNavigatorPrefs({ minimapOpen: true }), { minimapOpen: true });
   assert.deepEqual(readNavigatorPrefs({ minimapOpen: 'yes' }), { minimapOpen: false });
+});
+
+test('fitView between panels: a smaller gap where they leave little; not counted when that is too little too', () => {
+  const box = { x: 0, y: 0, width: 670, height: 140 }, at = (width: number, left: number, right: number) => {
+    const { view } = fitView(box, { width, height: 620 }, FIT_INSETS, { top: 70, right, bottom: 0, left })!;
+    return [view.scrollX * view.zoom, (view.scrollX + box.width) * view.zoom].map(Math.round);
+  };
+  assert.deepEqual(at(640, 250, 0), [298, 592]);
+  assert.deepEqual(at(1280, 250, 510), [298, 722]);
+  // 270 px between the two: 16 px at each side, not 48.
+  assert.deepEqual(at(1030, 250, 510), [266, 504]);
+  assert.deepEqual(at(640, 250, 340), at(640, 0, 0));
+});
+
+test('freeAcross: the widest part beside the panels; the last of them is given up while less than asked is free', () => {
+  assert.deepEqual(freeAcross(1280, [], 80), [0, 1280]);
+  assert.deepEqual(freeAcross(1280, [[770, 1280], [14, 250]], 80), [250, 770]);
+  assert.deepEqual(freeAcross(1280, [[14, 250], [258, 494], [506, 768]], 192), [768, 1280]);
+  // 900 px with a drawer: 140 px are enough for a thing chosen, not for the whole drawing.
+  assert.deepEqual(freeAcross(900, [[390, 900], [14, 250]], 80), [250, 390]);
+  assert.deepEqual(freeAcross(900, [[390, 900], [14, 250]], 192), [0, 390]);
+  assert.deepEqual(freeAcross(640, [[300, 640], [14, 250]], 80), [0, 300]);
+  assert.deepEqual(freeAcross(640, [[0, 640]], 80), [0, 640]);
+});
+
+test('besideView: a thing under a panel is brought beside it, across only and no further; one in sight stays', () => {
+  const view = { zoom: 1, scrollX: 0, scrollY: 0 }, panel = { x: 14, y: 76, width: 236, height: 300 }, drawer = { x: 770, y: 0, width: 510, height: 772 };
+  const free: [number, number] = [250, 770], go = (x: number, y: number, width: number, v = view) => besideView({ x, y, width, height: 80 }, v, [panel, drawer], free);
+  // In sight, near the panel, under its lower edge, off the window: the very same view.
+  for (const [x, y] of [[300, 100], [250, 100], [50, 400], [300, -500]]) assert.equal(go(x, y, 150), view);
+  assert.deepEqual(go(50, 100, 150), { zoom: 1, scrollX: 212, scrollY: 0 });
+  assert.deepEqual(go(700, 100, 150), { zoom: 1, scrollX: 758 - 850, scrollY: 0 });
+  assert.deepEqual(go(50, 100, 150, { zoom: 2, scrollX: 0, scrollY: 0 }), { zoom: 2, scrollX: 81, scrollY: 0 });
+  // Little room to spare: the gap is what there is. Wider than the room: whole without the panel; or filling the room.
+  assert.equal(go(50, 100, 510)!.scrollX, 205);
+  assert.equal(go(50, 100, 600)!.scrollX, 120);
+  assert.equal(go(100, 100, 900), view);
+  assert.equal(go(300, 100, 900)!.scrollX, -50);
+  assert.equal(besideView(null, view, [panel], free), null);
+  assert.equal(go(NaN, 100, 150), null);
 });

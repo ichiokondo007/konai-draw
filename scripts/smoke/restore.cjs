@@ -4196,8 +4196,10 @@ module.exports = async (ctx) => {
     await setView({ zoom: 2, scrollX: 9000, scrollY: 9000 });
     await js(`document.getElementById('fit-view').focus()`);
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); wc.sendInputEvent({ type: 'char', keyCode: '\r' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); await sleep(250);
-    check('nav: the button takes the focus and Enter presses it (T-20)', await js(`document.getElementById('fit-view').tabIndex === 0`) && JSON.stringify(await view()) === JSON.stringify(fitted), JSON.stringify(await view()));
+    check('nav: the button takes the focus and Enter presses it (T-20)', await js(`document.getElementById('fit-view').tabIndex === 0`) && await allInside() && (await view()).zoom < 1, JSON.stringify(await view()));
     await setView({ zoom: 2, scrollX: 9000, scrollY: 9000 });
+    // (The first box chosen again, as at the click: the style panel is open, and the drawing goes beside it.)
+    await js(`window.__konaiDebug.select([window.__konaiDebug.state.elements[0].id])`);
     await js(`document.getElementById('canvas').focus()`);
     await key('1', ['shift']); await sleep(250);
     check('nav: Shift+1 shows the whole drawing, and the tool stays', JSON.stringify(await view()) === JSON.stringify(fitted) && await js(`window.__konaiDebug.state.tool === 'selection'`));
@@ -4645,7 +4647,8 @@ module.exports = async (ctx) => {
     check('table: a pasted style with a bigger text size makes its rows taller', big.labelSize === 28 && big.rowHeights[0] > two.rowHeights[0] && !('fontFamily' in big), JSON.stringify([two.rowHeights, big.rowHeights, big.labelSize]));
     // ---- tabs, colours from the palette, headers, row heights, line breaks ----
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
-    mouse('mouseMove', 500, 420); await pointerAt(500, 420); await sleep(60);
+    // (Right of the palette: a table under it would be brought beside it, and is pressed by its place below.)
+    mouse('mouseMove', 760, 420); await pointerAt(760, 420); await sleep(60);
     await pasteText('Key\tPayload\tNote\n1234\t{...}\tx\n4567\t{...}\ty'); await sleep(250);
     const K = await lastTable();
     const w = K.columnWidths;

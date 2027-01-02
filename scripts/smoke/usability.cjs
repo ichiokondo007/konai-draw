@@ -447,8 +447,9 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
       await key('v');
       m('mouseMove'); m('mouseDown'); m('mouseUp');
       const picked = await until('the box is picked by a click on the name\'s plate', `window.__konaiDebug.state.selectedIds.size === 1`, 3000);
-      // (Not a double click with the click before.)
+      // (Not a double click with the click before. The box reaches under the style panel: the view brought it beside that meanwhile.)
       await sleep(700);
+      await js(`(() => { const d = window.__konaiDebug; d.state.view = { zoom: 1, scrollX: 0, scrollY: 0 }; d.select(d.state.selectedIds); })()`);
       await drag([[x, y], [x + 20, y + 15], [x + 50, y + 40]]);
       const moved = await S(`[Math.round(s.elements[0].x), Math.round(s.elements[0].y)]`);
       check('top row: a click on the name\'s plate picks the box under it, and a drag from there moves it', picked && moved[0] === x + 50 && moved[1] === y - 30 + 40, JSON.stringify(moved));
