@@ -105,7 +105,7 @@ const api: KonaiApi = {
   liveState: (state) => ipcRenderer.invoke('live-state', state),
   onLiveChange: (callback) => ipcRenderer.on('live-change', (_e, change: LiveChange) => callback(change)),
   templatesLoad: (drawing) => ipcRenderer.invoke('templates-load', drawing ?? null),
-  templatesSave: (id, text) => ipcRenderer.invoke('templates-save', id, text),
+  templatesSave: (id, text, fresh) => ipcRenderer.invoke('templates-save', id, text, fresh === true),
   templatesDelete: (id) => ipcRenderer.invoke('templates-delete', id),
   templatesImport: () => ipcRenderer.invoke('templates-import'),
   templatesExportFolder: (ids) => ipcRenderer.invoke('templates-export-folder', ids),

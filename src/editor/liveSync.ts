@@ -45,7 +45,7 @@ function markOf(elements: readonly DrawElement[]): string {
 export function installLiveSync(editor: Editor): void {
   const { state, api, images, history } = editor;
   const notice = $('live-notice'), words = $('live-words'), show = $<HTMLButtonElement>('live-show'), pointer = $<HTMLButtonElement>('live-pointer');
-  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, seen: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, saving: false, clock: null, touched: -1e9, waitSaid: false, osReduced: null, motion: null, follow: 'off', viewTo: null };
+  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null, template: 'null' }, waiting: null, seen: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, saving: false, clock: null, touched: -1e9, waitSaid: false, osReduced: null, motion: null, follow: 'off', viewTo: null };
   const nowButton = $<HTMLButtonElement>('live-now');
   const indicator = $<HTMLButtonElement>('live-indicator'), menu = $('live-menu'), theirsButton = $<HTMLButtonElement>('live-theirs'), autosaveButton = $<HTMLButtonElement>('live-autosave');
   const followButton = $<HTMLButtonElement>('live-follow'), eye = $('live-eye');
@@ -76,7 +76,7 @@ export function installLiveSync(editor: Editor): void {
     if (followed && live.waiting && text !== null) {
       const r = parse(text);
       if (r.ok) {
-        writtenOver = { base: printsOf(r.elements), baseLook: { paper: r.appState.viewBackgroundColor, theme: r.appState.theme ?? null, direction: r.appState.diagramDirection ?? null } };
+        writtenOver = { base: printsOf(r.elements), baseLook: { paper: r.appState.viewBackgroundColor, theme: r.appState.theme ?? null, direction: r.appState.diagramDirection ?? null, template: JSON.stringify(r.appState.template ?? null) } };
         live.seen = null;
         return;
       }
@@ -101,7 +101,7 @@ export function installLiveSync(editor: Editor): void {
       return;
     }
     live.base = printsOf(r.elements);
-    live.baseLook = { paper: r.appState.viewBackgroundColor, theme: r.appState.theme ?? null, direction: r.appState.diagramDirection ?? null };
+    live.baseLook = { paper: r.appState.viewBackgroundColor, theme: r.appState.theme ?? null, direction: r.appState.diagramDirection ?? null, template: JSON.stringify(r.appState.template ?? null) };
     if (!followed) void api.liveWatch(state.filePath, text);
   }
 
@@ -431,11 +431,14 @@ export function installLiveSync(editor: Editor): void {
     if (!r.ok) return;
     const before = state.elements;
     const m = mergeLive(live.base, before, r.elements);
-    const look = { paper: r.appState.viewBackgroundColor, theme: r.appState.theme ?? null, direction: r.appState.diagramDirection ?? null };
+    const look = { paper: r.appState.viewBackgroundColor, theme: r.appState.theme ?? null, direction: r.appState.diagramDirection ?? null, template: JSON.stringify(r.appState.template ?? null) };
     // The paper, the theme and the direction: the file's, where the person left them as they were.
     const paperTo = state.background === live.baseLook.paper ? look.paper : state.background;
     const themeTo = state.theme === live.baseLook.theme ? look.theme : state.theme;
     const directionTo = state.diagramDirection === live.baseLook.direction ? r.appState.diagramDirection ?? null : state.diagramDirection;
+    // What it says of itself as a template: the file's, when that is what changed there. (Gone from it — an older
+    // konai-draw wrote the file, and knows nothing of it —: what is here stays.)
+    if (r.appState.template && look.template !== live.baseLook.template) state.template = r.appState.template;
     const lookChanged = paperTo !== state.background || themeTo !== state.theme;
     const over = writtenOver;
     writtenOver = null;

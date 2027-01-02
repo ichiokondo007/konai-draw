@@ -36,6 +36,13 @@ export type SlotWhat = 'label' | 'cells' | 'icon';
 export interface TemplateSlot { key: string; hint: string; what?: SlotWhat }
 /** What a template says of itself. */
 export interface TemplateMeta { name: string; description: string; tags: string[]; slots: TemplateSlot[] }
+/**
+ * What an open drawing says of itself as a template: what the 保存 window is filled with the next time. Its slots may
+ * be of elements that are gone by now (the window says so), and one saved from a drawing whose element had no key
+ * names the element by its id (`of`): the key was given to the template's copy only.
+ */
+export interface KeptTemplate extends TemplateMeta { slots: KeptSlot[] }
+export interface KeptSlot extends TemplateSlot { of?: string }
 /** Where a template comes from: the working folder, the user's own, or konai-draw itself. */
 export type TemplateSource = 'project' | 'user' | 'builtin';
 /** A template read: its id (the file's name without the extension), what it says of itself, and the drawing. */
@@ -52,10 +59,10 @@ export interface Template extends TemplateMeta {
 const fold = (s: string): string => s.normalize('NFKC').toLowerCase();
 const clip = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-/** What a file says under `template`, each item that is good; a slot whose element is not there is dropped. */
-export function readTemplateMeta(raw: unknown, fallbackName: string, elements: readonly DrawElement[]): TemplateMeta {
+/** What a file says under `template`, each item that is good; a slot whose element is not there is dropped (`elements` null: none is). */
+export function readTemplateMeta(raw: unknown, fallbackName: string, elements: readonly DrawElement[] | null): TemplateMeta {
   const t = isRecord(raw) && !Array.isArray(raw) ? raw : {};
-  const keys = new Set(elements.map((el) => el.key).filter((k) => k !== undefined));
+  const keys = elements && new Set(elements.map((el) => el.key));
   const tags: string[] = [];
   if (Array.isArray(t.tags)) {
     const list: readonly unknown[] = t.tags;
@@ -68,12 +75,28 @@ export function readTemplateMeta(raw: unknown, fallbackName: string, elements: r
   if (Array.isArray(t.slots)) {
     const list: readonly unknown[] = t.slots;
     for (const v of list) {
-      if (!isRecord(v) || !isKey(v.key) || !keys.has(v.key) || slots.some((s) => s.key === v.key) || slots.length >= MAX_SLOTS) continue;
+      if (!isRecord(v) || !isKey(v.key) || (keys && !keys.has(v.key)) || slots.some((s) => s.key === v.key) || slots.length >= MAX_SLOTS) continue;
       slots.push({ key: v.key, hint: clip(v.hint, MAX_SLOT_HINT), ...(v.what === 'label' || v.what === 'cells' || v.what === 'icon' ? { what: v.what } : {}) });
     }
   }
   return { name: clip(t.name, MAX_TEMPLATE_NAME) || fallbackName.slice(0, MAX_TEMPLATE_NAME), description: clip(t.description, MAX_TEMPLATE_DESCRIPTION), tags, slots };
 }
+
+/** What a drawing's file says under `template`, for the drawing to keep: its slots as they are written, whether their elements are there or not. Null: it says nothing. */
+export function readKeptTemplate(raw: unknown): KeptTemplate | null {
+  const meta = readTemplateMeta(raw, '', null);
+  if (!meta.name) return null;
+  const list: readonly unknown[] = isRecord(raw) && Array.isArray(raw.slots) ? raw.slots : [];
+  const of = (key: string): string | undefined => {
+    const id = list.find((v) => isRecord(v) && v.key === key);
+    return isRecord(id) && typeof id.of === 'string' && id.of ? id.of : undefined;
+  };
+  return { ...meta, slots: meta.slots.map((s) => ({ ...s, ...(of(s.key) ? { of: of(s.key) } : {}) })) };
+}
+
+/** The element a kept slot is of, among `elements`: the one with its key, else the one it was saved from. */
+export const slotElement = (s: KeptSlot, elements: readonly DrawElement[]): DrawElement | undefined =>
+  elements.find((el) => el.key === s.key) ?? (s.of === undefined ? undefined : elements.find((el) => el.id === s.of && el.key === undefined));
 
 /** A template from a file's text; `id` is the file's name without its extension. Null when it is no drawing, or an empty one. */
 export function readTemplate(text: string, id: string, source: TemplateSource): Template | null {
@@ -102,6 +125,29 @@ export function templateIdFrom(name: string, taken: readonly string[]): string {
   const has = (id: string) => taken.some((t) => fold(t) === fold(id));
   if (!has(base)) return base;
   for (let n = 2; ; n++) if (!has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+/**
+ * Whose the name `name` is (width and case folded, as templateNamed finds one): one of the user's own — which a save
+ * may write over; of several with that name the one that says of itself what the drawing does (`kept`), else the
+ * first —, or one that cannot be written (konai-draw's, the folder's; by its name or its id, which finds it too).
+ */
+export function nameTaken(name: string, own: readonly Template[], all: readonly Template[], kept: TemplateMeta | null = null): { by: 'own' | 'fixed'; template: Template } | null {
+  const w = fold(name.trim());
+  const said = (t: TemplateMeta): string => JSON.stringify([t.description, t.tags, t.slots.map((s) => [s.key, s.hint])]);
+  const mine = own.filter((t) => fold(t.name) === w);
+  const same = mine.find((t) => kept && said(t) === said(kept)) ?? mine[0];
+  if (same) return { by: 'own', template: same };
+  const fixed = all.find((t) => t.source !== 'user' && (fold(t.name) === w || fold(t.id) === w));
+  return fixed ? { by: 'fixed', template: fixed } : null;
+}
+
+/** A name near `name` that no template has: a number after it ("手順" → "手順 2", "手順 2" → "手順 3"). */
+export function freeTemplateName(name: string, templates: readonly Template[]): string {
+  const taken = new Set(templates.flatMap((t) => [fold(t.name), fold(t.id)]));
+  const m = /^(.*\S)\s+(\d{1,3})$/.exec(name.trim());
+  const base = (m ? m[1] : name.trim()).slice(0, MAX_TEMPLATE_NAME - 5);
+  for (let n = m ? Number(m[2]) + 1 : 2; ; n++) if (!taken.has(fold(`${base} ${n}`))) return `${base} ${n}`;
 }
 
 /** The kind a template's drawing was made with (its first), if any. */

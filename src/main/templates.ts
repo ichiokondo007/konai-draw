@@ -84,12 +84,15 @@ export function registerTemplatesIpc(deps: Deps): void {
     return { files: [...await filesIn(at, 'project'), ...await filesIn(userDir, 'user')], projectDir: at };
   });
 
-  // One of the user's templates written (a new one, or over the one of that id).
-  ipcMain.handle('templates-save', async (_e, id: unknown, text: unknown): Promise<{ ok: true } | TemplateFailure> => {
+  // One of the user's templates written: over the one of that id — or a new one (`fresh`), which writes over nothing:
+  // not over a file the page does not know of either (one that cannot be read, one another window saved just now).
+  ipcMain.handle('templates-save', async (_e, id: unknown, text: unknown, fresh: unknown): Promise<{ ok: true } | TemplateFailure> => {
     if (!isId(id) || typeof text !== 'string' || text.length > MAX_TEMPLATE_BYTES) return fail('invalid');
     if (!readTemplate(text, id, 'user')) return fail('テンプレートにする絵がありません');
     try {
-      await writeSafe(path.join(userDir, fileOf(id)), text);
+      const at = path.join(userDir, fileOf(id));
+      if (fresh === true && await fs.stat(at).then(() => true, () => false)) return fail('taken');
+      await writeSafe(at, text);
       return { ok: true };
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err));

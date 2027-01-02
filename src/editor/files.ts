@@ -92,6 +92,7 @@ export function installFiles(editor: Editor): void {
     state.diagramDirection = result.appState.diagramDirection ?? null;
     state.theme = result.appState.theme ?? null;
     state.kinds = result.appState.kinds ?? [];
+    state.template = result.appState.template ?? null;
     state.view = { zoom: result.appState.zoom, scrollX: result.appState.scrollX, scrollY: result.appState.scrollY };
     state.filePath = filePath;
     state.dirty = false;

@@ -17,6 +17,7 @@ export type ArrowheadSize = 'small' | 'medium' | 'large';
 export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur' | 'effect' | 'table' | 'mermaid';
 
 import type { KindRecord } from './kinds.ts';
+import type { KeptTemplate } from './templates.ts';
 import type { MermaidKind } from './mermaidElement.ts';
 import type { MermaidStyle } from './mermaidLook.ts';
 import type { RoleStyle, ThemeRole } from './theme.ts';
@@ -435,6 +436,8 @@ export interface AppState {
   theme?: string;
   /** The diagram kinds the drawing holds (a sequence diagram, an ER diagram…; see kinds.ts); left out when none. */
   kinds?: KindRecord[];
+  /** What the drawing says of itself as a template (see templates.ts): opened from one, or saved as one. In the file it is not in appState but beside it, where a template has it. */
+  template?: KeptTemplate;
 }
 /** The view transform: screen = (scene + scroll) * zoom. */
 export type View = Pick<AppState, 'zoom' | 'scrollX' | 'scrollY'>;

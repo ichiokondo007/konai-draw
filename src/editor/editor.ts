@@ -38,7 +38,7 @@ import type { Theme } from '../core/theme.ts';
 import type { KindRecord } from '../core/kinds.ts';
 import type { DecodedImage } from '../importImage.ts';
 import { templateNamed } from '../core/templates.ts';
-import type { Template } from '../core/templates.ts';
+import type { KeptTemplate, Template } from '../core/templates.ts';
 import { DEFAULT_LIVE_PREFS } from '../core/liveSync.ts';
 import type { LiveConflict, LivePrefs } from '../core/liveSync.ts';
 import type { LiveChange } from '../konai-api.ts';
@@ -218,7 +218,7 @@ export interface LiveState {
   /** The file's elements when the drawing and the file last agreed, as prints by id; null: no file is followed. */
   base: Map<string, string> | null;
   /** The file's paper, theme and direction at that time. */
-  baseLook: { paper: string; theme: string | null; direction: string | null };
+  baseLook: { paper: string; theme: string | null; direction: string | null; template: string };
   /** A change that waits until the person lets go. */
   waiting: LiveChange | null;
   /** The revision of the file last taken in from outside; null: none since the file was opened or saved. Kept with the autosave (main/reopen.ts). */
@@ -271,6 +271,8 @@ export interface EditorState {
   theme: string | null;
   /** The diagram kinds the drawing holds (kept in the file; see core/kinds.ts). */
   kinds: KindRecord[];
+  /** What the drawing says of itself as a template (kept in the file; see core/templates.ts): the 保存 window is filled with it. Null: nothing. */
+  template: KeptTemplate | null;
   /** How the person wants changes of the file shown (kept in the preferences; see core/liveSync.ts). */
   livePrefs: LivePrefs;
   /** Live sync (liveSync.ts): how the open drawing follows its file; null until it is installed. */
@@ -846,6 +848,7 @@ export function createEditor(): Editor {
     diagramDirection: null,
     theme: null,
     kinds: [],
+    template: null,
     templates: [],
     live: null,
     livePrefs: { ...DEFAULT_LIVE_PREFS },
@@ -1109,7 +1112,7 @@ export function createEditor(): Editor {
   };
 
   /** The drawing's own settings as a file has them: background, view, and the diagram's direction when it has one. */
-  const appStateNow = () => ({ viewBackgroundColor: state.background, ...ownView(), ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}), ...(state.theme ? { theme: state.theme } : {}), ...(state.kinds.length ? { kinds: state.kinds } : {}) });
+  const appStateNow = () => ({ viewBackgroundColor: state.background, ...ownView(), ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}), ...(state.theme ? { theme: state.theme } : {}), ...(state.kinds.length ? { kinds: state.kinds } : {}), ...(state.template ? { template: state.template } : {}) });
 
   // ---------- the work the drawing is kept as (core/works.ts, main/works.ts) ----------
   // The drawing in the window is one work, with an id of its own; another drawing in the window is another work.
