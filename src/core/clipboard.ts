@@ -105,6 +105,8 @@ export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch, fr
   const patch: StylePatch = {};
   for (const p of props) copyProp(patch, wanted, p);
   const styled = { ...el, ...patch, ...font };
+  // A size picked for the heads is that size, however big the line's were before (see ElementBase.pxScale).
+  if (patch.arrowheadSize !== undefined) delete styled.pxScale;
   // そのまま is the field left out, as a file writes it (never smooth: false).
   const pen: DrawElement = styled;
   if (pen.type === 'freedraw' && 'smooth' in pen && pen.smooth !== true) {

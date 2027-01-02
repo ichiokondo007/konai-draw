@@ -10,7 +10,7 @@ import { LINE_HEIGHT } from './elements.ts';
 import type { MeasureFn } from './elements.ts';
 import { DEFAULT_FONT } from './fonts.ts';
 import { fitToBox, move } from './hit.ts';
-import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, LABEL_PADDING, canHoldLabels } from './labels.ts';
+import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, LABEL_PADDING, canHoldLabels, paddingOf } from './labels.ts';
 import type { LayoutTarget } from './layout.ts';
 import { centerOf, normalizeAngle, outerBounds } from './rotate.ts';
 import { SIDES, unshaped } from './route.ts';
@@ -373,14 +373,14 @@ function isFrame(node: LayoutNode): node is LayoutNode & { frame: string; childr
  * The height a frame's top label takes above what it holds: one line of the smaller side text and its padding
  * when a label sits on its top (top, topLeft, topRight), else 0. `labelSize` is the middle text's size.
  */
-export function titleRoom(labelPositions: readonly string[], labelSize: number | undefined): number {
+export function titleRoom(labelPositions: readonly string[], labelSize: number | undefined, padding = LABEL_PADDING): number {
   if (!labelPositions.some((k) => k.startsWith('top'))) return 0;
-  return (labelSize !== undefined && labelSize > 0 ? labelSize : DEFAULT_LABEL_SIZE) * 0.7 * LINE_HEIGHT + LABEL_PADDING;
+  return (labelSize !== undefined && labelSize > 0 ? labelSize : DEFAULT_LABEL_SIZE) * 0.7 * LINE_HEIGHT + padding;
 }
 
 /** The height a frame's top label takes above what it holds (0 without one). */
 export function frameTitleRoom(el: DrawElement): number {
-  return canHoldLabels(el) ? titleRoom(Object.keys(el.labels ?? {}), el.labelSize) : 0;
+  return canHoldLabels(el) ? titleRoom(Object.keys(el.labels ?? {}), el.labelSize, paddingOf(el)) : 0;
 }
 
 const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;

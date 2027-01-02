@@ -6,7 +6,7 @@ import { LINE_HEIGHT, bounds } from './elements.ts';
 import type { MeasureFn } from './elements.ts';
 import { distToPolyline, hitTest } from './hit.ts';
 import { DEFAULT_FONT } from './fonts.ts';
-import { DEFAULT_LABEL_SIZE, LABEL_POSITIONS, canHoldLabels, labelArea, shapeLabelLayout } from './labels.ts';
+import { DEFAULT_LABEL_SIZE, LABEL_POSITIONS, canHoldLabels, labelArea, paddingOf, shapeLabelLayout } from './labels.ts';
 import { centerOf, normalizeAngle, rotatePoint } from './rotate.ts';
 import { lineOutline } from './route.ts';
 import type { DrawElement, LinearElement, Point } from './types.ts';
@@ -33,8 +33,8 @@ function onOutline(el: BindableElement, px: number, py: number, tolerance: numbe
  * nearer to the line than to the outline), or null when the end is not at the outline at all (fixed on a point
  * inside the shape). It is BIND_GAP where the line meets the outline squarely, less where it meets it at a slant.
  */
-function gapToOutline(target: BindableElement, end: Point): number | null {
-  let lo = 0, hi = BIND_GAP + 1;
+function gapToOutline(target: BindableElement, end: Point, gap: number): number | null {
+  let lo = 0, hi = gap + 1;
   if (!onOutline(target, end[0], end[1], hi)) return null;
   for (let i = 0; i < 8; i++) {
     const mid = (lo + hi) / 2;
@@ -59,7 +59,7 @@ function gapToOutline(target: BindableElement, end: Point): number | null {
  */
 function shapeAtJoinedEnd<T extends DrawElement>(elements: readonly T[], at: number, line: LinearElement, x: number, y: number, tolerance: number): T | null {
   const ends = endPoints(line);
-  const reach = tolerance + line.strokeWidth / 2 + BIND_GAP;
+  const gap = BIND_GAP * (line.pxScale ?? 1), reach = tolerance + line.strokeWidth / 2 + gap;
   let toLine: number | null = null;
   for (const [i, binding] of [line.startBinding, line.endBinding].entries()) {
     if (!binding || Math.hypot(x - ends[i][0], y - ends[i][1]) > reach) continue;
@@ -70,8 +70,8 @@ function shapeAtJoinedEnd<T extends DrawElement>(elements: readonly T[], at: num
       const [ux, uy] = unturned(line, x, y);
       toLine = Math.max(0, distToPolyline(ux, uy, lineOutline(line), false) - line.strokeWidth / 2);
     }
-    const gap = gapToOutline(target, ends[i]);
-    if (gap === null || !onOutline(target, x, y, Math.min(tolerance, toLine + gap))) continue;
+    const off = gapToOutline(target, ends[i], gap);
+    if (off === null || !onOutline(target, x, y, Math.min(tolerance, toLine + off))) continue;
     let covered = false;
     for (let k = below + 1; k < at && !covered; k++) covered = !isLinear(elements[k]) && hitTest(elements[k], x, y, 0);
     if (!covered) return target;
@@ -121,7 +121,7 @@ function onOwnText(el: DrawElement, px: number, py: number, measure: MeasureFn):
   for (const pos of LABEL_POSITIONS) {
     const text = el.labels[pos];
     if (!text || !textMayReach(labelArea(el, pos), pos === 'center', text, size, x, y)) continue;
-    const l = shapeLabelLayout(labelArea(el, pos, measure), pos, text, size, el.labelFont ?? DEFAULT_FONT, measure);
+    const l = shapeLabelLayout(labelArea(el, pos, measure), pos, text, size, el.labelFont ?? DEFAULT_FONT, measure, paddingOf(el));
     const row = Math.floor((y - l.y) / l.lineHeight);
     if (row < 0 || row >= l.lines.length) continue;
     const width = measure(l.lines[row], l.fontSize, l.fontFamily);

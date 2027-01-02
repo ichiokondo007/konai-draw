@@ -33,10 +33,10 @@ export function cornerPatch(radius: number | undefined): { rounded: boolean; cor
  * Not written: what it always was — a quarter of a rectangle's shorter side (32 at most), a fifth of a note's
  * (10 at most) or a table's (12 at most).
  */
-export function cornerRadiusOf(el: { type: ElementType; width: number; height: number; rounded: boolean; cornerRadius?: number }): number {
+export function cornerRadiusOf(el: { type: ElementType; width: number; height: number; rounded: boolean; cornerRadius?: number; pxScale?: number }): number {
   if (!el.rounded || !hasCorners(el.type)) return 0;
-  const short = Math.min(el.width, el.height);
-  if (el.cornerRadius === undefined) return el.type === 'rectangle' ? Math.min(32, short * 0.25) : Math.min(el.type === 'note' ? 10 : 12, short * 0.2);
+  const short = Math.min(el.width, el.height), k = el.pxScale ?? 1;
+  if (el.cornerRadius === undefined) return el.type === 'rectangle' ? Math.min(32 * k, short * 0.25) : Math.min((el.type === 'note' ? 10 : 12) * k, short * 0.2);
   const most = el.type === 'rectangle' ? MAX_CORNER_RADIUS : CORNER_LIMITS[el.type];
   return Math.max(0, Math.min(el.cornerRadius, most, short / 2));
 }

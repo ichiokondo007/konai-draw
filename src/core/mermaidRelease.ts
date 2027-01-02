@@ -12,7 +12,7 @@ import { DEFAULT_FONT } from './fonts.ts';
 import { MAX_GROUP_DEPTH } from './groups.ts';
 import { move } from './hit.ts';
 import type { KindRecord } from './kindBase.ts';
-import { DEFAULT_LINE_LABEL_SIZE, LINE_LABEL_GAP, canHoldLabels, labelBoxes, labelColor } from './labels.ts';
+import { DEFAULT_LINE_LABEL_SIZE, LINE_LABEL_GAP, MAX_LABEL_SIZE, canHoldLabels, labelBoxes, labelColor } from './labels.ts';
 import { renderMermaid } from './mermaidEngine.ts';
 import { RELEASE_NOTES, unlooked, unreadable } from './mermaidNotes.ts';
 import { lineWords, mermaidSet, USUAL_SIZE } from './mermaidElement.ts';
@@ -22,7 +22,7 @@ import { faultOf, partsOrWhy } from './mermaidParts.ts';
 import type { MermaidPart, MermaidParts, MermaidThing } from './mermaidParts.ts';
 import { mermaidShapes } from './mermaidShapes.ts';
 import { ONE_COLOUR, STYLED_WORDS, runsOver, styledWords, takeApart } from './mermaidTakeApart.ts';
-import { wordsInFont, wordsSized } from './mermaidReleaseSize.ts';
+import { madeSized, wordsInFont, wordsSized } from './mermaidReleaseSize.ts';
 import { outerBounds, unionOuterBounds } from './rotate.ts';
 import type { Box, DrawElement, ElementStyle, FlowDirection, MermaidElement } from './types.ts';
 
@@ -213,7 +213,7 @@ const plainWords = (el: MermaidElement, parts: MermaidParts): boolean => parts.p
 /** The size that each operation makes its boxes for. */
 const madeFor = (op: Fields): number => (op.op === 'er' || op.op === 'mindmap' ? 16 : 20);
 /**
- * konai's own drawing of the text (`elements`) in the look the diagram is seen in (`painted`, at 1:1): every box, frame,
+ * konai's own drawing of the text (`elements`, at 1:1) in the look the diagram is seen in (`painted`, at its scale): every box, frame,
  * lifeline and line in the colours, fill, width and dashes of its thing, its words in its line's colour (inkForBoth;
  * `notes`: said when that changes one). Null when that cannot be: a thing the text itself writes several colours for, or
  * words in another, no line at all, a thing or an element that has no other.
@@ -302,6 +302,11 @@ export function releaseMermaid(el: MermaidElement, ctx: ReleaseContext): Release
     return unreadable(faultOf(e));
   }
 }
+/** The part of its box that a diagram is seen in. */
+function seenIn(el: MermaidElement, parts: MermaidParts, scale: number): MermaidElement {
+  const width = parts.width * scale, height = parts.height * scale;
+  return { ...el, x: el.x + (el.width - width) / 2, y: el.y + (el.height - height) / 2, width, height };
+}
 function released(el: MermaidElement, ctx: ReleaseContext): Released | string {
   const drawn = renderMermaid(el.code, mermaidSet(el));
   if (!drawn.ok) return unreadable(drawn);
@@ -312,8 +317,15 @@ function released(el: MermaidElement, ctx: ReleaseContext): Released | string {
   const outer = el.groupIds ?? [];
   const inPlace = (made: DrawElement): DrawElement => ({
     ...made, opacity: el.opacity,
+    // (Bigger words a file does not keep.)
+    ...('labelSize' in made && made.labelSize !== undefined && made.labelSize > MAX_LABEL_SIZE ? { labelSize: MAX_LABEL_SIZE } : {}),
     ...(made.groupIds || outer.length ? { groupIds: [...(made.groupIds ?? []), ...outer].slice(0, MAX_GROUP_DEPTH) } : {}),
   });
+
+  // As it is seen: in a box of other proportions as big as fits, in the middle (render/mermaid.ts).
+  const seen = Math.min(el.width / parts.width, el.height / parts.height);
+  // (One that nobody made bigger or smaller is 1:1, should another version of Mermaid draw it a little otherwise.)
+  const asMade = el.width === el.naturalWidth && el.height === el.naturalHeight, scale = asMade || Math.abs(seen - 1) < 1e-6 ? 1 : seen;
 
   const read = drawn.kind === 'state' || drawn.kind === 'class' ? null : mermaidShapes(el.code);
   if (read?.ok && plainWords(el, parts) && sameThings(read.op, parts)) {
@@ -323,10 +335,10 @@ function released(el: MermaidElement, ctx: ReleaseContext): Released | string {
     const shapes = typeof done === 'string' ? [] : el.labelSize === undefined ? wordsInFont(done.elements, font) : wordsSized(wordsInFont(done.elements, font), el.labelSize, madeFor(read.op), ctx.measure);
     let made: DrawElement[] | null = null;
     const changed = new Set<string>();
-    if (shapes.length && saysAll(read.op, parts, shapes, ctx.measure)) made = dressed(read.op, paintMermaid(parts.parts, el, ctx.paper), shapes, el.roughness, names, changed);
+    if (shapes.length && saysAll(read.op, parts, shapes, ctx.measure)) made = dressed(read.op, paintMermaid(parts.parts, el, ctx.paper, scale), shapes, el.roughness, names, changed);
     if (made && typeof done !== 'string') {
-      const from = unionOuterBounds(made), to = outerBounds(el);
-      const moved = from ? made.map((e) => move(e, to.x - from.x, to.y - from.y)) : made;
+      const sized = madeSized(made, scale), from = unionOuterBounds(sized), to = outerBounds(asMade ? el : seenIn(el, parts, seen));
+      const moved = from ? sized.map((e) => move(e, to.x - from.x, to.y - from.y)) : sized;
       const elements = moved.map(inPlace);
       if (parts.parts.some((p) => p.type === 'text' && styledWords(p))) changed.add(STYLED_WORDS);
       const notes = [...unlooked(read.notes), ...[...changed].map((n) => `${RELEASE_NOTES.looks}${n}`), ...names.notes(read.names ?? [...idsOf(parts)].map((id) => [id, plainId(id)] as const))];
@@ -335,7 +347,7 @@ function released(el: MermaidElement, ctx: ReleaseContext): Released | string {
     }
   }
 
-  const painted = paintMermaid(parts.parts, el, ctx.paper, Math.min(el.width / parts.width, el.height / parts.height));
+  const painted = paintMermaid(parts.parts, el, ctx.paper, seen);
   const apart = takeApart({ width: parts.width, height: parts.height, painted }, el, { paper: ctx.paper, measure: ctx.measure, rng: ctx.rng });
   const names = new Names(keys);
   names.give(apart.elements.flatMap((e) => (e.key === undefined || /[>#]|\.(life|end)$/.test(e.key) ? [] : [e.key])));

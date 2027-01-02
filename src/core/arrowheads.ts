@@ -15,7 +15,7 @@ export function arrowheadLength(el: LinearElement): number {
   let whole = 0;
   const pts = drawnPoints(el);
   for (let i = 1; i < pts.length; i++) whole += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-  return Math.min(ARROWHEAD_SIZES[el.arrowheadSize ?? 'medium'], whole / 2);
+  return Math.min(ARROWHEAD_SIZES[el.arrowheadSize ?? 'medium'] * (el.pxScale ?? 1), whole / 2);
 }
 
 /**

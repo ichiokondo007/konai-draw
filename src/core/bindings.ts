@@ -644,7 +644,7 @@ function sharedPlaces(elements: readonly DrawElement[], targets: ReadonlyMap<str
     if (!(length > 0)) continue;
     const across: Point = [-(b[1] - a[1]) / length, (b[0] - a[0]) / length];
     const room = Math.min(lo.width, lo.height, hi.width, hi.height);
-    const gap = Math.min(PAIR_GAP, (0.7 * room) / (lines.length - 1));
+    const gap = Math.min(PAIR_GAP * (lines[0].pxScale ?? 1), (0.7 * room) / (lines.length - 1));
     lines.forEach((l, i) => {
       const d = (i - (lines.length - 1) / 2) * gap;
       places.set(l.id, { ...places.get(l.id), shift: [across[0] * d, across[1] * d] });
@@ -680,7 +680,7 @@ export function throughPoints(el: LinearElement, pts: readonly Point[]): LinearE
  * from where it is drawn. The same object when the route has not changed.
  */
 function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableElement | undefined, end: BindableElement | undefined, gap: number, place: Shared = {}, startLine?: LinearElement, endLine?: LinearElement): LinearElement {
-  const before = screenPoints(el);
+  const before = screenPoints(el), stub = STUB * (el.pxScale ?? 1);
   const ends = (target: BindableElement | undefined, point: Point, b: Binding | null | undefined, share: number | undefined, auto: Side | undefined): RouteEnd => {
     const box = target ? outerBounds(target) : null;
     if (!target || !b) return { point, box };
@@ -696,7 +696,7 @@ function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableEl
   let a = ends(start, before[0], el.startBinding, place.start, place.startSide), b = ends(end, before[before.length - 1], el.endBinding, place.end, place.endSide);
   // An end tied to a line: at its place on it, or where the other end, a short way out of its side, drops onto it.
   const from = (other: RouteEnd): Point => {
-    if (other.side && other.port) { const [ox, oy] = outward(other.side); return [other.port[0] + ox * STUB, other.port[1] + oy * STUB]; }
+    if (other.side && other.port) { const [ox, oy] = outward(other.side); return [other.port[0] + ox * stub, other.port[1] + oy * stub]; }
     return other.box ? [other.box.x + other.box.width / 2, other.box.y + other.box.height / 2] : other.point;
   };
   const tied = (line: LinearElement, binding: Binding, other: RouteEnd): RouteEnd => {
@@ -707,7 +707,7 @@ function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableEl
   if (endLine && el.endBinding) b = tied(endLine, el.endBinding, a);
   // Bound at both ends, it runs the way the shapes stand; with a free end it keeps the way it ran.
   const way = start && end ? null : wayOf(before);
-  const pts = routePoints(route, a, b, el.bend, gap, way);
+  const pts = routePoints(route, a, b, el.bend, gap, way, stub);
   if (pts.length < 2) return el;
   const same = !normalizeAngle(el.angle) && pts.length === before.length && pts.every((p, i) => !moved(p, before[i]));
   return same ? el : throughPoints(el, pts);
@@ -875,7 +875,7 @@ export function updateBoundArrows(elements: readonly DrawElement[], gap: number 
       const l = id === el.id ? undefined : lines.get(id);
       return l ? laid(l) : undefined;
     };
-    const led = follow(el, targets, gap, places.get(el.id), lineOf), seated = dotsSeated(led, targets, gap);
+    const own = gap * (el.pxScale ?? 1), led = follow(el, targets, own, places.get(el.id), lineOf), seated = dotsSeated(led, targets, own);
     const out = seated !== led && drawnAlike(seated, el) ? el : seated;
     under.delete(el.id);
     done.set(el.id, out);
