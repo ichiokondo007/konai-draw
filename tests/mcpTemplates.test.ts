@@ -120,3 +120,12 @@ test('the templates that come with konai-draw: each is placed with no warning, a
   assert.equal(templatesGuide(await tools.templates()), '');
   assert.equal(data(await tools.applyOps('new.konai', [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } }])).hints, undefined);
 }));
+
+test('a template file changed by an agent is still that template: its name, description, tags and slots stay in it', sandbox(async (dir, userData) => {
+  writeEvalTemplates(dir);
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  const at = join(dir, 'konai-draw.templates', 'three-tier.konai'), said = (): unknown => JSON.parse(readFileSync(at, 'utf8')).template;
+  const before = said();
+  data(await tools.applyOps('konai-draw.templates/three-tier.konai', [{ op: 'create', element: { type: 'text', x: 0, y: 900, text: '補足' } }]));
+  assert.deepEqual(said(), before);
+}));

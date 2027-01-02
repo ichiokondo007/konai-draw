@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { applyOps } from '../src/core/ops.ts';
 import type { OpsContext } from '../src/core/ops.ts';
 import { DEFAULT_STYLE } from '../src/core/elements.ts';
-import { serialize } from '../src/core/scene.ts';
-import { layeredTemplates, rankTemplates, readTemplate, templateIdFrom, templateListing, templateNamed, templateText, templatesNear } from '../src/core/templates.ts';
+import { parse, serialize } from '../src/core/scene.ts';
+import { freeTemplateName, layeredTemplates, nameTaken, rankTemplates, readTemplate, slotElement, takenInTemplate, templateIdFrom, templateListing, templateNamed, templateText, templatesNear } from '../src/core/templates.ts';
 import type { Template } from '../src/core/templates.ts';
 import { approxMeasure } from '../src/mcp/measure.ts';
 import type { DrawElement } from '../src/core/types.ts';
@@ -134,4 +134,78 @@ test('a slot of a template made with a kind is written through the kind: the kin
   assert.deepEqual(Object.values('labels' in band ? band.labels ?? {} : {}), ['社員'], 'the band has its one title, written over');
   assert.equal(label(key(r.elements, 'apply')), '経費をまとめて申請する（領収書つき）');
   assert.equal(JSON.stringify(r.kinds?.[0]?.spec).includes('社員'), true, 'the kind remembers the new words');
+});
+
+test('a drawing opened from a template keeps what the template says of itself, in its file, also of a slot whose element is gone', () => {
+  const opened = parse(tiersText);
+  assert.ok(opened.ok);
+  assert.deepEqual(opened.appState.template, { name: META.name, description: META.description, tags: META.tags, slots: META.slots.slice(0, 3) });
+  // Changed (a slot's element deleted) and kept by the app, or in a file: read again it is all there.
+  const less = opened.elements.filter((el) => el.key !== 'db');
+  const text = serialize(less, opened.appState, {});
+  assert.equal('template' in JSON.parse(text).appState, false, 'it lies beside appState, where a template has it');
+  const again = parse(text);
+  assert.ok(again.ok);
+  assert.deepEqual(again.appState.template?.slots.map((s) => s.key), ['lb', 'app', 'db']);
+  assert.deepEqual(readTemplate(text, 'x', 'user')?.slots.map((s) => s.key), ['lb', 'app'], 'as a template it has the slots that are there');
+  // An ordinary drawing says nothing, and its file is as it always was.
+  const plain = parse(serialize(tiers.elements, {}));
+  assert.ok(plain.ok);
+  assert.equal(plain.appState.template, undefined);
+  assert.equal('template' in JSON.parse(serialize(tiers.elements, {})), false);
+  for (const raw of [null, 3, [], {}, { name: '' }, { slots: [{ key: 'lb' }] }]) {
+    const r = parse(JSON.stringify({ ...JSON.parse(text), template: raw }));
+    assert.ok(r.ok && r.appState.template === undefined, JSON.stringify(raw));
+  }
+});
+
+test('a slot saved from an element with no key is found by the element: in the drawing only, never in the template', () => {
+  const els = made([{ op: 'create', element: { type: 'text', x: 0, y: 0, text: '補足' } }]).elements;
+  const slot = { key: '補足', hint: 'h', of: els[0].id };
+  assert.equal(slotElement(slot, els), els[0]);
+  assert.equal(slotElement({ ...slot, of: 'gone' }, els), undefined);
+  assert.equal(slotElement(slot, [{ ...els[0], key: 'other' }]), undefined, 'one that has a key of its own by now is another slot');
+  const meta = { name: 'n', description: '', tags: [], slots: [slot] };
+  const back = parse(serialize(els, { template: meta }));
+  assert.deepEqual(back.ok && back.appState.template, meta);
+  assert.deepEqual(JSON.parse(templateText([{ ...els[0], key: '補足' }], {}, {}, meta)).template.slots, [{ key: '補足', hint: 'h' }]);
+});
+
+test('a name that is taken: one of the user\'s own may be replaced, konai-draw\'s and a folder\'s may not; a free name is offered', () => {
+  const builtin = { ...TIERS, id: 'manual', name: '手順書', source: 'builtin' as const };
+  const a = { ...TIERS, id: 'a', name: '構成図' }, b = { ...TIERS, id: 'b', name: '構成図' }, c = { ...TIERS, id: 'c', name: '共有' };
+  const own = [a, b, c], list = [SEQ, ...own, builtin];
+  assert.equal(nameTaken('新しい', own, list), null);
+  assert.deepEqual(nameTaken(' 共有 ', own, list), { by: 'own', template: c });
+  // Of two with one name: the one the drawing is of; when that is not known, none is chosen.
+  assert.deepEqual(nameTaken('構成図', own, list, 'b'), { by: 'own', template: b });
+  assert.equal(nameTaken('構成図', own, list)?.by, 'unclear');
+  assert.equal(nameTaken('構成図', own, list, 'gone')?.by, 'unclear');
+  for (const name of ['手順書', 'Manual', 'やり取りの型', 'talk']) assert.equal(nameTaken(name, own, list)?.by, 'fixed', name);
+  // One of the user's that had the name already (an older konai-draw let it) may be replaced as any other.
+  const old = { ...a, name: '手順書' };
+  assert.equal(nameTaken('手順書', [old], [old, builtin])?.by, 'own');
+  // One that a folder's of the same id stands before is not seen: written over, nothing seen would change.
+  const shared = { ...c, source: 'project' as const };
+  assert.deepEqual(nameTaken('共有', own, layeredTemplates([shared], own), 'c'), { by: 'fixed', template: shared });
+  assert.equal(nameTaken('共有', own, layeredTemplates([{ ...shared, id: 'other' }], own), 'c')?.by, 'own', 'both are seen');
+  assert.equal(freeTemplateName('構成図', ['構成図']), '構成図 2');
+  assert.equal(freeTemplateName('構成図 2', ['構成図', '構成図 3']), '構成図 4');
+  assert.ok(freeTemplateName('あ'.repeat(64), []).length <= 64);
+});
+
+test('a file taken in: a template by its own name, a drawing by its file\'s — also one that remembers a template —, and a number where the name is taken', () => {
+  const plain = serialize(tiers.elements, {}), remembers = serialize(tiers.elements, { templateMemo: { name: '構成図', description: 'd', tags: [], slots: [], id: '構成図' } });
+  for (const text of [plain, remembers]) {
+    const got = takenInTemplate(text, '注文', ['構成図'], ['構成図']);
+    assert.deepEqual(got && [got.id, got.name, got.text], ['注文', '注文', text]);
+    assert.equal(readTemplate(text, '注文', 'user')?.name, '注文');
+  }
+  const back = parse(remembers);
+  assert.ok(back.ok && back.appState.template === undefined && back.appState.templateMemo?.id === '構成図');
+  const second = takenInTemplate('\ufeff' + tiersText, 'three', ['a'], [META.name]);
+  assert.deepEqual(second && [second.id, second.name, second.was], ['three', `${META.name} 2`, META.name]);
+  const t = readTemplate(second?.text ?? '', 'three', 'user');
+  assert.deepEqual(t && [t.name, t.description, t.slots.length, t.elements.length], [`${META.name} 2`, META.description, 3, tiers.elements.length]);
+  assert.equal(takenInTemplate('x', 'a', [], []), null);
 });
