@@ -13,7 +13,7 @@ import { isKey } from './scene.ts';
 import { isShapeName } from './shapes.ts';
 import type { DrawElement } from './types.ts';
 
-import { KindError, aKey, dropStale, entries, fitTable, freeOrigin, isFields, isKindName, number, placeAt, text, widthOf, withForm } from './kindBase.ts';
+import { KindError, aKey, dropStale, entries, fitTable, freeOrigin, isFields, isKindName, number, placeAt, splitEnd, text, widthOf, withForm } from './kindBase.ts';
 import type { Fields, KindHost, KindRecord } from './kindBase.ts';
 import { applyFishbone } from './kindFishbone.ts';
 import { applyJson } from './kindJson.ts';
@@ -283,14 +283,13 @@ export function readEr(given: Fields, keyed: (key: string) => DrawElement | unde
     // A table drawn by its name alone (an overview): its one row.
     return { table: key, row: mine.length ? (shared >= 0 ? shared : Math.max(0, own)) + 1 : 0 };
   };
-  const tableOnly = (v: unknown): string | undefined => (typeof v === 'string' && !v.includes('.') && columnsOf(v) ? v : undefined);
+  const splitAt = (v: string): [string, string] => splitEnd(v, (k) => tables.some((t) => t.key === k), (k) => columnsOf(k) !== null);
   const column = (v: unknown, path: string, other?: unknown): { table: string; row: number } => {
     const said = text(v, path, true) ?? '';
     // A table alone: its key's row (or the row of the key it shares with the other end).
-    if (tableOnly(said)) return whole(said, typeof other === 'string' ? other.split('.')[0] : undefined);
-    const dot = said.indexOf('.');
-    if (dot <= 0 || dot === said.length - 1) throw new KindError(`${path}: write it as table.column (${said} is not)`);
-    const key = said.slice(0, dot), col = said.slice(dot + 1);
+    const [key, col] = splitAt(said);
+    if (key === said && columnsOf(said)) return whole(said, typeof other === 'string' ? splitAt(other)[0] : undefined);
+    if (!col) throw new KindError(`${path}: write it as table.column (${said} is not)`);
     const t = tables.find((x) => x.key === key);
     if (t) {
       const at = t.columns.findIndex((c) => c.name === col);

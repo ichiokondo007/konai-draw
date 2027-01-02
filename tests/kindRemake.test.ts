@@ -350,3 +350,36 @@ test('diagrams 0.9.14 made open with their text, and are made again in place fro
     for (const e of d.els) { const n = again.els.find((x) => x.id === e.id)!; assert.ok(Math.abs(n.x - e.x) <= 1 && Math.abs(n.y - e.y) <= 1, `${kind} ${e.key}`); }
   }
 });
+
+test('every kind placed from a template under a prefix: its text is the template\'s, and it is made again in place', () => {
+  for (const kind of KIND_NAMES) {
+    const d = make(kind, KIND_TEXTS[kind].sample);
+    const t = readTemplate(templateText(d.els, { kinds: d.kinds }, {}, { name: 'x', description: '', tags: [], slots: [] }), 'x', 'user')!;
+    const put = (on: Drawing, prefix: string): Drawing => { const r = applyOps(on.els, [{ op: 'template', id: 'x', prefix }], { ...ctx(on), template: () => t }); assert.ok(r.ok, r.ok ? '' : r.error); return r.ok ? { els: r.elements, kinds: r.kinds ?? on.kinds } : on; };
+    const two = put(d, 't2'), mine = two.kinds[1];
+    assert.equal(heldText(mine, two.els), heldText(d.kinds[0], d.els), kind);
+    const again = remake(two, mine);
+    assert.deepEqual(ids(again), ids(two), kind);
+    for (const e of two.els) assert.equal(again.els.find((x) => x.id === e.id)?.key, e.key, kind);
+    near(corner(of(again, again.kinds.find((k) => k.key === mine.key)!)), corner(of(two, mine)));
+    // And a copy of that one.
+    const three = run(again, [{ op: 'duplicate', ids: of(two, mine).map((e) => e.id), dx: 0, dy: 3000 }]);
+    assert.equal(three.kinds.length, 3, kind);
+    assert.equal(heldText(three.kinds[2], three.els), heldText(mine, two.els), kind);
+    assert.deepEqual(ids(remake(three, three.kinds[2])), ids(three), kind);
+  }
+});
+
+test('a line a diagram hangs together by, led to a box of a person\'s own, stays there; the diagram draws its own anew', () => {
+  for (const kind of ['mindmap', 'manual'] as const) {
+    let d = make(kind, KIND_TEXTS[kind].sample);
+    const line = d.els.find((e) => isLinear(e) && e.endBinding && e.key?.includes('>'))!;
+    const text = heldText(d.kinds[0], d.els);
+    d = run(d, [{ op: 'create', element: { type: 'rectangle', key: 'mine', x: 0, y: 1900 } }, { op: 'reconnect', id: line.id, from: 'mine' }]);
+    assert.equal(heldText(d.kinds[0], d.els), text, kind);
+    const again = remake(d, d.kinds[0]), loose = again.els.find((e) => e.id === line.id);
+    assert.ok(loose && isLinear(loose) && loose.key === undefined && loose.startBinding?.elementId === el(again, 'mine').id, kind);
+    assert.equal(again.els.length, d.els.length + 1, kind);
+    assert.ok(again.els.some((e) => e.key === line.key), kind);
+  }
+});

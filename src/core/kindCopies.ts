@@ -2,6 +2,7 @@
 // template) is a diagram of its own, made again on its own. Its things get keys of their own, and the drawing a
 // record of it. Of a diagram copied in part the copies are shapes and lines like any other.
 // Pure, no DOM.
+import { splitEnd } from './kindBase.ts';
 import type { Fields, KindName, KindRecord } from './kindBase.ts';
 import { fieldsOf, heldKind, livingKinds, membersOf, str, thingKeys } from './kindHeld.ts';
 import { freeKindKey, linesOf } from './kindNames.ts';
@@ -20,7 +21,7 @@ export function kindsWithin(chosen: readonly DrawElement[], all: readonly DrawEl
 /** What was written of a kind with its things called otherwise (a screen's parts keep their names: they are the screen's own). */
 function called(kind: KindName, spec: Spec, as: (key: string) => string): Spec {
   const one = (v: Fields): Spec => ({ ...v, ...(v.key === undefined ? {} : { key: as(str(v.key)) }) });
-  const end = (v: unknown): string => { const s = str(v), dot = s.indexOf('.'); return dot > 0 && (kind === 'er' || kind === 'wireframe') ? `${as(s.slice(0, dot))}${s.slice(dot)}` : as(s); };
+  const end = (v: unknown): string => { const s = str(v); if (kind !== 'er' && kind !== 'wireframe') return as(s); const [thing] = splitEnd(s, (k) => fieldsOf(kind === 'er' ? spec.tables : spec.screens).some((t) => t.key === k)); return `${as(thing)}${s.slice(thing.length)}`; };
   const line = (v: Fields): Spec => ({ ...v, from: end(v.from), to: end(v.to), ...(str(v.key).includes('>') ? {} : { key: as(str(v.key)) }) });
   const tree = (v: Fields, kids: string): Spec => ({ ...one(v), ...(v[kids] === undefined ? {} : { [kids]: fieldsOf(v[kids]).map((c) => tree(c, kids)) }) });
   const list = (field: string, by: (v: Fields) => Spec): Spec => (spec[field] === undefined ? {} : { [field]: fieldsOf(spec[field]).map(by) });

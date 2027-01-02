@@ -3,7 +3,7 @@
 // Pure, no DOM. The writing is konai-draw's own: one message, table, chain of steps or node a line.
 // A text read beside what the drawing holds is that diagram written anew: each thing of it is found again (by its
 // words, else by where it stands) and keeps its key, so that the same elements are changed and keep their look.
-import { KindError, isFields, pairUp } from './kindBase.ts';
+import { KindError, isFields, pairUp, splitEnd } from './kindBase.ts';
 import type { Fields } from './kindBase.ts';
 import { fieldsOf as list, partsIn, str, told } from './kindHeld.ts';
 import { relationKind } from './kinds.ts';
@@ -277,7 +277,7 @@ export function readKindText(kind: KindName, text: string, { before, taken = new
     const tableKey = (shown: string): string => { const i = tables.findIndex((t) => t.shown === shown); return str((i >= 0 ? made[i] : made.find((t) => t.name === named(shown)))?.key) || keyOf(named(shown)); };
     const end = (v: string): string => { const dot = v.indexOf('.'); return dot > 0 ? `${tableKey(v.slice(0, dot).trim())}.${unmask(v.slice(dot + 1).trim())}` : tableKey(v); };
     const related = relations.map((r): Spec => ({ from: end(r.from), to: end(r.to), ...r.more }));
-    carryLines(related, list(was.relations), (v) => str(v).split('.')[0]);
+    carryLines(related, list(was.relations), (v) => splitEnd(str(v), (k) => made.some((t) => t.key === k), (k) => olds.some((t) => t.key === k))[0]);
     const more = Object.fromEntries(['layout', 'nodesep', 'ranksep'].flatMap((k) => (was[k] === undefined || was[k] === 'keep' ? [] : [[k, was[k]]])));
     return { ok: true, op: { ...base, ...more, tables: made, ...(related.length ? { relations: related } : {}) } };
   }
@@ -391,7 +391,7 @@ export function readKindText(kind: KindName, text: string, { before, taken = new
     // An arrow from inside what its line does not write is as it was.
     const all = new Set(made.flatMap((s) => partsIn(s.parts as Spec[]).map((p) => `${str(s.key)}.${str(p.key)}`))), written = new Set(writtenParts(was));
     for (const l of list(was.links)) if (all.has(str(l.from)) && !written.has(str(l.from)) && made.some((s) => s.key === l.to)) links.push({ ...l });
-    carryLines(links, list(was.links), (v) => str(v).split('.')[0]);
+    carryLines(links, list(was.links), (v) => splitEnd(str(v), (k) => made.some((s) => s.key === k), (k) => olds.some((s) => s.key === k))[0]);
     return { ok: true, op: { ...base, screens: made, ...(links.length ? { links } : {}) } };
   }
   if (kind === 'manual') {
@@ -538,7 +538,7 @@ export function kindText(kind: KindName, spec: unknown): string {
     const tables = list(s.tables), names = shownNames(tables, 'name', letters), dashed = (t: string): string => t.replace(/(\s)-/g, '$1‐');
     const name = (key: string): string => dashed(names.get(key) ?? key), column = (v: unknown): string => dashed(mask(str(v), `${COMMAS}${ARROWS}${COLONS}* 　`));
     const rows = tables.map((t) => (!list(t.columns).length ? name(str(t.key)) : `${name(str(t.key))}: ${list(t.columns).map((c) => `${column(c.name)}${c.pk === true || c.key === 'pk' ? '*' : ''}${str(c.type) ? ` ${mask(str(c.type), `${COMMAS}*`)}` : ''}`).join(', ')}`));
-    const end = (v: unknown): string => { const [t, ...c] = str(v).split('.'); return c.length ? `${name(t)}.${column(c.join('.'))}` : name(t); };
+    const end = (v: unknown): string => { const [t, c] = splitEnd(str(v), (k) => tables.some((x) => x.key === k)); return c ? `${name(t)}.${column(c)}` : name(t); };
     const fks = tables.flatMap((t) => list(t.columns).filter((c) => typeof c.fk === 'string').map((c) => `${name(str(t.key))}.${column(c.name)} > ${end(c.fk)}`));
     /** How many of each, and the relation's words: nothing for many to one alone. */
     const says = (r: Fields): string => { const said = [str(r.kind), mask(str(r.label), `[]${ARROWS}${COLONS}`)].filter(Boolean).join(' '); return said === 'n-1' ? '' : `[${said}]`; };

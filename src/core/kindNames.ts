@@ -1,6 +1,6 @@
 // What the diagrams of a drawing are called: a key free for another one, and the names of a diagram's lines.
 // Pure, no DOM.
-import { isFields } from './kindBase.ts';
+import { isFields, splitEnd } from './kindBase.ts';
 import type { Fields, KindName, KindRecord } from './kindBase.ts';
 import { fieldsOf, lineName, livingKinds, str } from './kindHeld.ts';
 import type { DrawElement } from './types.ts';
@@ -22,7 +22,7 @@ export function freeKindKey(kind: KindName, base: string, elements: readonly Dra
 export function linesOf(kind: KindName, op: Fields, into: ReadonlyMap<string, string>): { was: string; now: string }[] {
   const names = new Set<string>();
   const ended = (v: unknown, end: (x: unknown) => string = str): { was: string; now: string }[] => fieldsOf(v).map((l) => ({ was: str(l.key), now: l.key !== undefined && !str(l.key).includes('>') ? str(l.key) : lineName(end(l.from), end(l.to), names) }));
-  const first = (v: unknown): string => str(v).split('.')[0];
+  const first = (v: unknown): string => splitEnd(str(v), (k) => fieldsOf(op.tables).some((t) => t.key === k))[0];
   if (kind === 'sequence') return fieldsOf(op.messages).map((m) => ({ was: str(m.key), now: str(m.key) }));
   if (kind === 'er') return ended(op.relations, first);
   if (kind === 'swimlane') return ended(op.edges);

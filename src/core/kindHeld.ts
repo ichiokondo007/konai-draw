@@ -7,7 +7,7 @@
 // it is; what was added by hand is a person's own and is not read.
 // Pure, no DOM.
 import { isLinear } from './bindings.ts';
-import { KindError, isFields, pairUp } from './kindBase.ts';
+import { KindError, isFields, pairUp, splitEnd } from './kindBase.ts';
 import type { Fields, KindRecord } from './kindBase.ts';
 import { readEr, readSwimlane } from './kinds.ts';
 import { JSON_LETTERS, plain, readJson } from './kindJson.ts';
@@ -63,7 +63,7 @@ export function told(kind: KindRecord['kind'], given: Fields, keyed: (key: strin
       tables: r.tables.map((t) => said({ key: t.key, name: t.name, columns: t.columns.length ? t.columns.map((c, j) => said({
         name: c.name, type: c.type, pk: c.pk || undefined, fk: c.refers && (c.pk || !r.relations.some((x) => x.from.table === t.key && x.from.row === j + 1)) ? true : undefined,
       })) : undefined })),
-      relations: namedLines(r.relations.map((x) => said({ from: end(x.from), to: end(x.to), kind: x.kind, label: x.label, key: x.key })), (l) => [str(l.from).split('.')[0], str(l.to).split('.')[0]]),
+      relations: namedLines(r.relations.map((x) => said({ from: end(x.from), to: end(x.to), kind: x.kind, label: x.label, key: x.key })), (l) => [l.from, l.to].map((v) => splitEnd(str(v), (k) => r.tables.some((t) => t.key === k), (k) => keyed(k)?.type === 'table')[0]) as [string, string]),
     });
   }
   if (kind === 'swimlane') {
@@ -97,12 +97,12 @@ export function told(kind: KindRecord['kind'], given: Fields, keyed: (key: strin
     const screens = r.screens.map((s, i) => said({ key: s.key, title: s.title || undefined, device: list[i]?.device === undefined ? undefined : s.device, width: list[i]?.width, parts: toldParts(list[i]?.parts ?? list[i]?.children, s.path) }));
     const screenOf = (v: string): string | undefined => r.screens.find((s) => s.key === v || s.title === v)?.key;
     const links = r.links.map((l) => {
-      const dot = l.from.indexOf('.'), inScreen = dot > 0 ? screenOf(l.from.slice(0, dot)) : undefined;
+      const [said1, part] = splitEnd(l.from, (k) => screenOf(k) !== undefined), inScreen = part ? screenOf(said1) : undefined;
       const holder = r.screens.find((s) => partsIn(toldParts(s.parts.map((p) => p.raw), s.path)).some((p) => p.key === l.from));
-      const from = screenOf(l.from) ?? (inScreen ? `${inScreen}.${l.from.slice(dot + 1)}` : holder ? `${holder.key}.${l.from}` : l.from);
+      const from = screenOf(l.from) ?? (inScreen ? `${inScreen}.${part}` : holder ? `${holder.key}.${l.from}` : l.from);
       return said({ from, to: screenOf(l.to) ?? l.to, label: l.label || undefined, key: l.key });
     });
-    return said({ ...own, screens, links: links.length ? namedLines(links, (l) => [str(l.from).split('.')[0], str(l.to)]) : undefined });
+    return said({ ...own, screens, links: links.length ? namedLines(links, (l) => [splitEnd(str(l.from), (k) => screens.some((s) => s.key === k))[0], str(l.to)]) : undefined });
   }
   const r = readManual(given);
   return said({
@@ -261,16 +261,17 @@ export function heldKind(record: KindRecord, elements: readonly DrawElement[]): 
       });
       return [said({ ...t, name: words(t.key, t.name), columns: columns.length ? columns : undefined })];
     });
-    const lives = (end: string): boolean => has(end.split('.')[0]);
+    const tableOf = (end: string): string => splitEnd(end, (k) => fieldsOf(spec.tables).some((t) => t.key === k), (k) => byKey.get(k)?.type === 'table')[0];
+    const lives = (end: string): boolean => has(tableOf(end));
     /** An end that is tied to nothing, by what its column is called now (gone: the table alone). */
-    const settled = (end: unknown): string => { const e = str(end), dot = e.indexOf('.'), at = columnAt.get(e.slice(0, Math.max(0, dot))); return !at || [...at.values()].includes(e.slice(dot + 1)) ? e : calledNow.get(e) ?? e.slice(0, dot); };
+    const settled = (end: unknown): string => { const e = str(end), table = tableOf(e), at = table === e ? undefined : columnAt.get(table); return !at || [...at.values()].includes(e.slice(table.length + 1)) ? e : calledNow.get(e) ?? table; };
     const relations = lines(fieldsOf(spec.relations), lives, (key, was, el, end) => {
       const at = columnAt.get(key), row = (end === 'from' ? el.startBinding : el.endBinding)?.row;
       // (A table the diagram names and did not write is an end as it was.)
-      if (!at) return was.split('.')[0] === key ? was : undefined;
+      if (!at) return tableOf(was) === key ? was : undefined;
       const column = row === undefined ? undefined : at.get(row);
-      return column ? `${key}.${column}` : was.split('.')[0] === key ? settled(was) : key;
-    }, (a, b) => a.split('.')[0] !== b.split('.')[0]).map(({ label, ...r }) => {
+      return column ? `${key}.${column}` : tableOf(was) === key ? settled(was) : key;
+    }, (a, b) => tableOf(a) !== tableOf(b)).map(({ label, ...r }) => {
       // "所属（多 : 1）", or either alone.
       const m = /^(?:([\s\S]*)（(.+?)）|([\s\S]+))$/.exec(str(label)), count = COUNTS[m?.[2] ?? m?.[3] ?? ''];
       const own = count ? (m?.[2] ? m[1] : undefined) : str(label) || undefined;
@@ -356,6 +357,12 @@ export function heldKind(record: KindRecord, elements: readonly DrawElement[]): 
         });
       }),
     });
+  }
+  // The lines a diagram hangs together by: one led to what is not the diagram's is a person's own from then on.
+  if (kind === 'mindmap' || kind === 'fishbone' || kind === 'manual') {
+    const members = membersOf(record), there = new Set(elements.map((el) => el.id));
+    const outside = (b: LinearElement['startBinding']): boolean => !!b && there.has(b.elementId) && !members.has(keyOf.get(b.elementId) ?? '');
+    for (const key of record.made) { const el = line(key); if (el && (outside(el.startBinding) || outside(el.endBinding))) held.release.push(el.id); }
   }
   return held;
 }

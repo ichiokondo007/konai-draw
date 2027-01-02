@@ -95,6 +95,19 @@ export const number = (v: unknown, path: string): number | undefined => {
   return v;
 };
 
+/**
+ * A line's end written "thing.part" taken apart: the thing, and the part ('' when none is written). The thing's own key
+ * may have dots in it (a template put in under a prefix: shop.orders), so it is the first beginning that `known` has —
+ * each of `known` asked in turn — else what stands before the first dot.
+ */
+export function splitEnd(end: string, ...known: ((key: string) => boolean)[]): [thing: string, part: string] {
+  for (const has of known) {
+    for (let dot = end.indexOf('.'); dot > 0; dot = end.indexOf('.', dot + 1)) if (has(end.slice(0, dot))) return [end.slice(0, dot), end.slice(dot + 1)];
+    if (has(end)) return [end, ''];
+  }
+  const dot = end.indexOf('.');
+  return dot > 0 ? [end.slice(0, dot), end.slice(dot + 1)] : [end, ''];
+}
 /** Where a kind's first things go when no place is written: at 0, 0 on an empty drawing, else right of everything, level with its top. */
 export function freeOrigin(host: KindHost): { x: number; y: number } {
   const boxes = host.all().map((el) => outerBounds(el));

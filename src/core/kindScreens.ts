@@ -4,7 +4,7 @@
 // operations by lasting keys, as every kind (kinds.ts): what they make are plain boxes, texts, tables and lines.
 // Pure, no DOM. See docs/superpowers/specs/2026-12-22-examples-design.md §2.4, §2.5.
 import { isLinear } from './bindings.ts';
-import { KindError, aKey, dropStale, freeOrigin, isFields, joinedKey, number, putBox, putLine, putTable, putText, text, widthOf } from './kindBase.ts';
+import { KindError, aKey, dropStale, freeOrigin, isFields, joinedKey, number, putBox, putLine, putTable, putText, splitEnd, text, widthOf } from './kindBase.ts';
 import type { Fields, KindHost, KindRecord } from './kindBase.ts';
 import type { Box } from './types.ts';
 import { wrapText } from './wrap.ts';
@@ -357,9 +357,8 @@ export function applyWireframe(given: Fields, host: KindHost, before: KindRecord
     let a = screenOf(l.from), part: { key: string; box: Box } | undefined;
     if (a < 0) {
       // "screen.part", a part's key alone (when one screen has it), or a part's words.
-      const dot = l.from.indexOf('.');
-      const inScreen = dot > 0 ? screenOf(l.from.slice(0, dot)) : -1;
-      if (inScreen >= 0) { a = inScreen; part = drawn[a].named.get(l.from.slice(dot + 1)); }
+      const [screen, name] = splitEnd(l.from, (k) => screenOf(k) >= 0), inScreen = name ? screenOf(screen) : -1;
+      if (inScreen >= 0) { a = inScreen; part = drawn[a].named.get(name); }
       else {
         const holders = drawn.map((d, i) => ({ i, p: d.named.get(l.from) })).filter((h) => h.p);
         if (holders.length === 1) { a = holders[0].i; part = holders[0].p; }
