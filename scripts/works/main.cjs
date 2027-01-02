@@ -294,6 +294,7 @@ app.whenReady().then(async () => {
   // The start is over (a new drawing, or the list to choose from), and the title is set as the drawing is.
   await until(`window.__konaiDebug?.started() && document.title.endsWith(' — konai-draw') && document.title.startsWith('● ') === window.__konaiDebug.state.dirty`, 60000);
   await until(require('../startList.cjs'), 60000);
+  await js(require('../pngChoice.cjs'));
   await sleep(300);
   const now = () => js(`(() => { const d = window.__konaiDebug, s = d.state; return { file: s.filePath, dirty: s.dirty, title: document.title, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), pictures: Object.keys(d.images.files()).sort().join(','), work: d.workId(), name: d.workName(), count: s.elements.length, toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent, bar: document.getElementById('notice-bar').hidden ? '' : document.getElementById('notice-words').textContent, barKind: document.getElementById('notice-bar').hidden ? '' : document.getElementById('notice-bar').dataset.kind, barButtons: document.getElementById('notice-bar').hidden ? '' : [...document.querySelectorAll('#notice-bar button')].map((b) => b.textContent).join('/') }; })()`);
   const draw = async (word, x) => { await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: ${x}, y: 300, width: 160, height: 80, labels: { center: ${JSON.stringify(word)} } } }])`); await sleep(150); };

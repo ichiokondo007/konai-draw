@@ -125,6 +125,7 @@ flowchart LR
 | UI | `src/editor/worksWindow.ts` | `out/app.js` に含む | 下書きの一覧（選択画面）。下書きと「保存されなかった変更があるファイル」のカード、小さな絵（見えたカードから 1 枚ずつ）、新規作成・ファイルを開く…・捨てる。**選んだ結果を返すだけの窓**（何を開くかは `files.ts` の `chooseWork`）。5.10.1 |
 | UI | `src/editor/files.ts` | `out/app.js` に含む | 新規・開く・保存・PNG／SVG 書き出し・シーンの読み込み。図を置き換えてよいかの判断（`mayReplace`：下書きは尋ねずに残す）、作業を開く（`openWork`）、一覧から選ぶ（`chooseWork`）。SVG は、描画の手順（`render.ts`）に canvas の代わりに `core/svgContext.ts` の「書き取る ctx」を渡して作る（描き方は 1 つ） |
 | UI | `src/editor/images.ts` | `out/app.js` に含む | 画像の取り込み（貼り付け・ドロップ・メニュー）と、図形のコピー・切り取り・貼り付け |
+| UI | `src/editor/pngWindow.ts` | `out/app.js` に含む | PNG に入れるもの（画像のみ／編集用の図を含める）を、保存の窓の前に尋ねる窓。毎回「画像のみ」から。選んだ答えを返すだけで、入れてよいかの最後の判断は `files.ts` の `carried` |
 | UI | `src/editor/contextMenu.ts` | `out/app.js` に含む | 右クリックメニューの項目と配線（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/editor/keyboard.ts` | `out/app.js` に含む | キー操作（ショートカット、ツールのキー、スペースでのパン、矢印キー） |
 | UI | `src/editor/tooltips.ts` | `out/app.js` に含む | ページ内のツールチップ（ポインターを受けない要素 `data-tip-through` は、ポインターの場所で出す：5.32） |
@@ -506,7 +507,7 @@ sequenceDiagram
 
 | チャネル | 方向 | 種類 | 内容 |
 |---|---|---|---|
-| `open-file` | Renderer → Main | invoke | 開くダイアログを出し、`{ path, text }` を返す |
+| `open-file` | Renderer → Main | invoke | 開くダイアログを出し（はじめの一覧は `.konai`・`.json`・`.png`）、`{ path, text }` を返す。図の入っていない PNG は開かず、画像として挿入する方法を出す |
 | `save-file` | Renderer → Main | invoke | 許可済みのパスなら上書きし、それ以外なら保存ダイアログを出す。ダイアログが返した名前に拡張子が無ければ足す。足した名前のファイルがすでにあれば（ダイアログが確かめていない名前なので）、書く前にアプリが聞く。「いいえ」ならダイアログに戻る。今開いている図そのものなら聞かない（`main/exportPath.ts` の `settleTarget`。PNG・SVG の書き出しも同じ）。同じファイルへの書き込みは頼まれた順に 1 つずつ（`main/turns.ts`）。書く前に見つかっていた外からの変更は、返事より先にページに届く |
 | `export-png` | Renderer → Main | invoke | PNG の data URL を受け取り、デコードして保存する |
 | `open-images` | Renderer → Main | invoke | 画像を選ぶダイアログを出し、バイト列を返す（大きすぎるものは名前だけ返す） |
@@ -683,7 +684,7 @@ sequenceDiagram
 
 **一覧が出ている間、後ろの図は何も受け取らない**
 
-- キー：図の全体にかぶさる窓（下書きの一覧、型、設定、テンプレート。`editor.ts` の `MODAL_WINDOWS`）が出ている間、キーの受け口（`keyboard.ts`）は先頭で抜ける。フォーカスが窓の中のボタン（一覧のカード）にあっても、外（キャンバス）にあっても同じ。カードを選んで Delete を押しても、後ろの図で選んでいた要素は消えない。
+- キー：図の全体にかぶさる窓（下書きの一覧、型、設定、テンプレート、PNG に入れるもの。`editor.ts` の `MODAL_WINDOWS`）が出ている間、キーの受け口（`keyboard.ts`）は先頭で抜ける。フォーカスが窓の中のボタン（一覧のカード）にあっても、外（キャンバス）にあっても同じ。カードを選んで Delete を押しても、後ろの図で選んでいた要素は消えない。
 - 切り取り・コピー・貼り付け（`images.ts`）：同じ窓が出ている間は、図に渡さない。
 - メニュー（`app.ts` の `BEHIND_THE_LIST`）：下書きの一覧が出ている間、「元に戻す・やり直し・保存・名前を付けて保存・画像を挿入・書き出し」は何もしない。新規・開く・下書きの一覧は今までどおり（一覧を閉じて進む）。設定の窓ではメニューを止めない（テーマを使って、窓を開けたまま保存する使い方がある）。
 - Tab：一覧の中を回る（最後のボタンの次は最初）。フォーカスが外にあるときの Tab は、一覧の中に戻す。Esc は、どこにフォーカスがあっても効く。
@@ -1056,7 +1057,7 @@ sequenceDiagram
 - **透明の背景**：紙を塗らない。線のラベルの下地は、紙の色で塗る代わりに、その部分の線を消す（`render/text.ts` の `drawLineLabel`、`destination-out`）。
 - **書く場所**：作業フォルダの中の `.png` だけ。いちばん近い実在のフォルダの実パスが作業フォルダの中にあること（リンクで外へ出るものは断る）。途中のフォルダは作る。すでにファイルがあるときは、ふつうのファイルで、**konai-draw の印がある PNG だけ**上書きする。違えば断って、空いている別名を言う。
 - **PNG の中身**（`core/pngMeta.ts`。依存なし、CRC32 は自前）：`tEXt` チャンク `Software: konai-draw`（印）、`iTXt` チャンク `konai-draw`（書き出した範囲の図を zlib で圧縮したもの）。ぼかしのある図と `embed: false` のときは図を入れない。圧縮・展開は Node.js の zlib（メインプロセスと MCP）。
-- **アプリの書き出しも同じ**：印と図を入れるのは `main/pngExport.ts` の `exportBytes(png, drawing)` 1 つで、MCP の書き出し（`renderAndQuit`）とアプリの `export-png`（「PNG で書き出し…」、選択範囲の PNG 保存）の両方が使う。画面側は `editor/files.ts` の `carried(drawn, whole)` で入れる図を作って `api.exportPng(png, name, drawing)` に渡す（ぼかしのある図は `null`。そのときトーストで知らせる）。クリップボードへのコピーは変えていない。取り出すのは `carriedDrawing`。
+- **アプリの書き出しも同じ**：印と図を入れるのは `main/pngExport.ts` の `exportBytes(png, drawing)` 1 つで、MCP の書き出し（`renderAndQuit`）とアプリの `export-png`（「PNG で書き出し…」、選択範囲の PNG 保存）の両方が使う。画面側は `editor/files.ts` の `carried(drawn, whole)` で入れる図を作って `api.exportPng(png, name, drawing)` に渡す（人が「編集用の図を含める」を選んだときだけ。`pngWindow.ts`。ぼかしのある図は選べず、尋ねている間にぼかしが入ったときも `null` にしてトーストで知らせる）。クリップボードへのコピーは変えていない。取り出すのは `carriedDrawing`。
 - **アプリで開く**：「開く」で `.png` を選ぶと、メインプロセスが `iTXt` の図を取り出して返す（`path: null`。新しい図として開く）。図が入っていなければ断る。ドロップ・貼り付けした PNG は、今までどおり画像として入る。
 - **返事**：`{path, format, width, height, bytes, scale, replaced?, carriesDrawing?, notes?}`。`notes` は、倍率を下げた・図を入れなかった（ぼかし）・図に注意が残っている、のとき。
 - **説明文**：ツールの説明 254 文字、固定の説明文に 1 句（+50 文字）。手がかりは足していない。

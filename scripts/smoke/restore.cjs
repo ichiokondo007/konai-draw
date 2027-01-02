@@ -6517,7 +6517,7 @@ module.exports = async (ctx) => {
       && (await toastNow()).includes('app-export.png に入っていた図を開きました'), await toastNow());
     if (shotDir) { await sleep(400); fs.writeFileSync(path.join(shotDir, 'app-export-opened-again.png'), (await wc.capturePage()).toPNG()); }
 
-    // A drawing with a blur: the picture is marked (it may be written over) but carries no drawing, and the app says so.
+    // A drawing with a blur: the picture is marked (it may be written over) but carries no drawing (why is said in the window that asks: pngHolds.cjs).
     await js(`(() => { const d = window.__konaiDebug; d.select([]); })()`);
     const withBlur = JSON.parse(await js(`window.__konaiDebug.sceneText()`));
     withBlur.elements.push({ ...withBlur.elements[0], id: 'blurblurblurblur', key: undefined, type: 'blur', x: 0, y: 0, width: 60, height: 40, labels: undefined, groupIds: undefined });
@@ -6528,8 +6528,7 @@ module.exports = async (ctx) => {
     stub.nextOpen = null;
     const blurPng = path.join(profile, 'app-export-blur.png');
     await exportTo(blurPng);
-    check('a drawing with a blur is exported marked but without its drawing, and the app says why', (await els()).some((e) => e.type === 'blur') && fs.existsSync(blurPng) && markedAs(blurPng) && carriedIn(blurPng) === null
-      && (await toastNow()).includes('ぼかしがあるので、この PNG には図を入れていません'), await toastNow());
+    check('a drawing with a blur is exported marked but without its drawing', (await els()).some((e) => e.type === 'blur') && fs.existsSync(blurPng) && markedAs(blurPng) && carriedIn(blurPng) === null);
     if (shotDir) fs.copyFileSync(blurPng, path.join(shotDir, 'app-export-with-blur.png'));
     await menuCmd('new');
   }

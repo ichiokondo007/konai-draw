@@ -301,6 +301,20 @@
     <button type="button" id="kind-run" class="primary">作る</button>
   </footer>
 </section>
+<!-- PNG に入れるもの (src/editor/pngWindow.ts): asked before the save dialog of a PNG. -->
+<div id="png-backdrop" hidden></div>
+<section id="png-window" class="island" role="dialog" aria-modal="true" aria-labelledby="png-title" hidden>
+  <header class="td-head"><h2 id="png-title">PNG で書き出し</h2><button id="png-close" type="button" aria-label="閉じる">×</button></header>
+  <div id="png-holds" role="radiogroup" aria-label="PNG に入れるもの">
+    <label><input type="radio" name="png-holds" id="png-picture" aria-describedby="png-picture-does" checked><span><b>画像のみ</b><small id="png-picture-does">図のデータは入りません</small></span></label>
+    <label><input type="radio" name="png-holds" id="png-drawing" aria-describedby="png-drawing-does png-why"><span><b>編集用の図を含める</b><small id="png-drawing-does">受け取った人が図形や文字を変更できます（konai-draw の「開く」で）</small><small id="png-why" hidden></small></span></label>
+  </div>
+  <footer class="td-foot">
+    <span class="td-keys">Esc やめる ／ Enter 進む</span>
+    <button type="button" id="png-cancel">キャンセル</button>
+    <button type="button" id="png-run" class="primary">保存先を選ぶ…</button>
+  </footer>
+</section>
 <!-- 下書きの一覧 (src/editor/worksWindow.ts): the drafts and the files with unsaved changes, to choose from. -->
 <div id="works-backdrop" hidden></div>
 <section id="works-window" class="island" role="dialog" aria-modal="true" aria-labelledby="works-title" hidden>

@@ -28,7 +28,7 @@ shell.openExternal = async (url) => { stub.openedUrl = url; };
 // Open and save dialogs answer with whatever the test set up last, or Cancel.
 // The last save dialog's options are kept so a check can see the name it offered.
 // (nextSave may be a function: asked each time the dialog is shown, with its options — for a dialog shown twice.)
-dialog.showOpenDialog = async () => stub.nextOpen ?? { canceled: true, filePaths: [] };
+dialog.showOpenDialog = async (...args) => { stub.lastOpenOptions = args.at(-1); return stub.nextOpen ?? { canceled: true, filePaths: [] }; };
 dialog.showErrorBox = (title, content) => { stub.lastErrorBox = `${title} ${content}`; };
 dialog.showSaveDialog = async (...args) => { stub.lastSaveOptions = args.at(-1); return (typeof stub.nextSave === 'function' ? stub.nextSave(args.at(-1)) : stub.nextSave) ?? { canceled: true }; };
 // The saves of the preferences the app is at (its answers to 'save-prefs' not yet given): a check that reads
@@ -91,6 +91,7 @@ app.whenReady().then(async () => {
   else if (Date.now() - startFrom > 1000) console.log(`ok   (slow: waited ${Date.now() - startFrom} ms for: the app to be started)`);
   for (const end = Date.now() + 30000; isUp && Date.now() < end && !(await js(require('../startList.cjs')).catch(() => false));) await sleep(100);
   await sleep(500);
+  await js(require('../pngChoice.cjs'));
   // A start with no drawing shows the list of what there is to go on with (下書きの一覧: the drafts the steps before
   // left) over a new drawing. The restore step chooses from it (restore.cjs); every other step begins as a person
   // who wants a new drawing does: 新規作成 there.

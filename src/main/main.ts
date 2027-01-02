@@ -48,6 +48,8 @@ import { BUILD, buildLabel, buildReport } from '../core/buildInfo.ts';
 const APP_NAME = 'konai-draw';
 const APP_ICON = path.join(__dirname, '..', 'src', 'assets', 'kd-draw.png');
 const FILTERS = [{ name: 'konai-draw の絵', extensions: ['konai', 'json'] }];
+/** What 開く shows at first: every file it can open — drawings, and the PNGs (one that carries its drawing opens; of another it says how to put it in). */
+const OPENABLE = { name: '開けるファイル（.konai・図の入った .png）', extensions: ['konai', 'json', 'png'] };
 const ALL_FILES = { name: 'すべてのファイル', extensions: ['*'] };
 /** A drawing put into a picture is at most this long (as a drawing's file may be). */
 const MAX_CARRIED = 200 * 1024 * 1024;
@@ -738,7 +740,7 @@ async function readOpened(file: string): Promise<OpenedFile | null> {
     try {
       const drawing = carriedDrawing(new Uint8Array(await fs.readFile(file)));
       if (drawing === null) {
-        dialog.showErrorBox('開けませんでした', `この PNG には図が入っていません。\n（konai-draw の MCP が書き出した PNG には、元の図が入っています）\n${file}`);
+        dialog.showErrorBox('開けませんでした', `この PNG には図が入っていません（画像だけの PNG です）。\n画像として図に置くには、「ファイル」→「画像を挿入…」で選ぶか、キャンバスへドラッグしてください。\n${file}`);
         return null;
       }
       return { path: null, text: drawing, from: path.basename(file) };
@@ -761,7 +763,7 @@ async function readOpened(file: string): Promise<OpenedFile | null> {
 }
 
 ipcMain.handle('open-file', async (e): Promise<OpenedFile | null> => {
-  const res = await showOpenDialog({ properties: ['openFile'], filters: [...FILTERS, CARRYING_PNG, ALL_FILES] }, e.sender);
+  const res = await showOpenDialog({ properties: ['openFile'], filters: [OPENABLE, ...FILTERS, CARRYING_PNG, ALL_FILES] }, e.sender);
   if (res.canceled || !res.filePaths[0]) return null;
   return openChosen(e.sender, res.filePaths[0]);
 });
