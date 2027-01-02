@@ -2,8 +2,8 @@
 // tools used (issue #96): 全体を表示 leaves out what the panels cover; a thing chosen that a panel hides is brought
 // beside it, and nothing else moves the view; the bars, the palette, the 効果線 window and a text typed beside a drawer.
 const SIZES = [[640, 480], [900, 620], [1280, 772]];
-module.exports = async ({ app, win, fs, path, stub, sleep, check, wc, js, els, view, drag, mouse, clickAt, key }) => {
-  const { pointerAt } = require('./wait.cjs')({ js, check, wc, app });
+module.exports = async ({ app, win, fs, path, profile, stub, sleep, check, wc, js, els, view, drag, mouse, clickAt, key }) => {
+  const { menu, pointerAt } = require('./wait.cjs')({ js, check, wc, app });
   stub.msgResponse = 1;
   const until = async (what, code, ms = 20000) => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (await js(code)) return true;
@@ -157,6 +157,103 @@ module.exports = async ({ app, win, fs, path, stub, sleep, check, wc, js, els, v
     await settled();
     check('room: a double click opens the label, and the view stays while it is typed', picked && v.scrollX === 120 && same(await view(), v), JSON.stringify(await view()));
     await key('Escape');
+  }
+
+  // ---- The person moves the view while the move is waited for: theirs stays ----
+  const wheel = () => wc.sendInputEvent({ type: 'mouseWheel', x: 600, y: 500, deltaX: 0, deltaY: -40 });
+  const moves = {
+    'the wheel': async () => { wheel(); await until('the wheel moved the view', `window.__konaiDebug.state.view.scrollY !== 0`); },
+    'a drag with the space bar': async () => {
+      wc.sendInputEvent({ type: 'keyDown', keyCode: 'Space' });
+      await drag([[600, 500], [615, 500], [630, 500]]);
+      wc.sendInputEvent({ type: 'keyUp', keyCode: 'Space' });
+    },
+    'the zoom button': () => js(`document.getElementById('zoom-out').click()`),
+    '全体を表示': () => js(`document.getElementById('fit-view').click()`),
+  };
+  for (const [name, move] of Object.entries(moves)) {
+    await three();
+    const [x, y] = mid(await at('a'));
+    mouse('mouseDown', x, y); mouse('mouseUp', x, y);
+    await until('the box is chosen', `window.__konaiDebug.state.selectedIds.size === 1`);
+    await move();
+    const v = await view();
+    await settled(); await sleep(300);
+    check(`room: a view moved with ${name} right after a box is chosen stays`, !same(v, START) && same(await view(), v), `${JSON.stringify(v)} → ${JSON.stringify(await view())}`);
+  }
+  await three();
+  {
+    // An arrow key held: the view waits for it to be let go.
+    const [x, y] = mid(await at('a'));
+    mouse('mouseDown', x, y); mouse('mouseUp', x, y);
+    await until('the box is chosen', `window.__konaiDebug.state.selectedIds.size === 1`);
+    const held = [];
+    for (let i = 0; i < 12; i++) { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Down' }); await sleep(80); held.push(await view()); }
+    check('room: while an arrow key is held, the view stays', held.every((v) => same(v, START)) && (await els()).find((el) => el.key === 'a').y > 205, JSON.stringify(held.at(-1)));
+    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Down' });
+    await settled();
+    check('room: and let go, the box is brought beside the panel', inRoom(await at('a'), await room()), told(await at('a')));
+  }
+  await three();
+  {
+    // Shift held, its key repeating, while more is chosen.
+    await setView({ zoom: 1, scrollX: -160, scrollY: 0 });
+    await clickAt(...mid(await at('c')));
+    await settled();
+    const v = await view(), from = mid(await at('b'));
+    // (The key's repeat comes between the press and the draw that shows what was chosen: all in one task of the page.)
+    await js(`(() => { const c = document.getElementById('canvas'), to = (type) => c.dispatchEvent(new PointerEvent(type, { clientX: ${from[0]}, clientY: ${from[1]}, button: 0, buttons: type === 'pointerdown' ? 1 : 0, shiftKey: true, bubbles: true, pointerId: 1 }));
+      const shift = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true, repeat: true, bubbles: true }));
+      c.setPointerCapture = () => {}; shift(); to('pointerdown'); shift(); to('pointerup'); delete c.setPointerCapture; })()`);
+    await settled();
+    check('room: one more chosen while the Shift key repeats does not move the view', same(await view(), v) && await js(`window.__konaiDebug.state.selectedIds.size === 2`), JSON.stringify(await view()));
+  }
+  await three();
+  {
+    // The palette opened over a chosen box: brought beside it then, not at the first colour.
+    await setView({ zoom: 1, scrollX: 200, scrollY: 0 });
+    await clickAt(...mid(await at('a')));
+    await settled();
+    const v = await view();
+    await js(`document.getElementById('palette-button').click()`);
+    await settled();
+    const moved = await view(), b = await at('a'), edge = (await box('palette')).right;
+    check('room: the palette opened over the chosen box: it is brought beside the palette at once', v.scrollX === 200 && b.left >= edge, `${told(b)}, the palette to ${edge}`);
+    await js(`document.querySelector('#palette .palette-swatch').click()`);
+    await settled();
+    check('room: and the first colour does not move the view', same(await view(), moved), JSON.stringify(await view()));
+    await js(`document.getElementById('palette-button').click()`);
+  }
+
+  // ---- Changes from outside are still followed after a box was chosen and brought beside the panel ----
+  {
+    const live = (code) => js(`(() => { const live = window.__konaiDebug.state.live; return ${code}; })()`);
+    await menu('new');
+    const file = path.join(profile, 'room-live.konai');
+    stub.nextSave = { canceled: false, filePath: file };
+    await menu('saveAs');
+    stub.nextSave = null;
+    await until('the file is followed', `!!window.__konaiDebug.state.live.base`);
+    const add = async (...boxes) => {
+      const taken = await live('live.taken');
+      const text = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(file, 'utf8'))}, ${JSON.stringify(boxes.map(([key, x, y]) => ({ op: 'create', element: { type: 'rectangle', key, x, y, width: 150, height: 80 , labels: { center: key } } })))})`);
+      fs.writeFileSync(`${file}.tmp`, text);
+      fs.renameSync(`${file}.tmp`, file);
+      await until('the change is taken in', `window.__konaiDebug.state.live.taken !== ${taken} && window.__konaiDebug.state.live.viewTo === null`);
+      await sleep(900);
+    };
+    await add(['a', 100, 200], ['b', 360, 260], ['c', 620, 200]);
+    const first = await live('live.follow'), v = await view();
+    await clickAt(...mid(await at('a')));
+    await settled();
+    const lent = await view();
+    await add(['d', 1400, 200]);
+    const b = await at();
+    check('room: a box chosen and brought beside the panel does not end the following of changes', first === 'watching' && !same(lent, v) && await live('live.follow') === 'watching' && inRoom(b, await room()), `${first}, ${await live('live.follow')}; ${told(b)}`);
+    wheel();
+    await sleep(300);
+    await add(['e', 2600, 200]);
+    check('room: the view moved by the person does', await live('live.follow') === 'off', await live('live.follow'));
   }
 
   // ---- The tools beside a drawer, 640 – 1030 px wide ----

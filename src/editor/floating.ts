@@ -53,6 +53,7 @@ export function installFloating(editor: Editor): void {
     if (pos) next[name] = pos;
     else delete next[name];
     state.windowPositions = next;
+    editor.requestDraw();
     editor.savePrefs();
   }
 

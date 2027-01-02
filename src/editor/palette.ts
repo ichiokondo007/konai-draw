@@ -126,6 +126,8 @@ export function installPalette(editor: Editor): void {
     editor.savePrefs();
     show();
     editor.placeWindows();
+    // (The draw looks at what is chosen: the window may lie over it — navigator.ts.)
+    editor.requestDraw();
     canvas.focus();
   }
   button.addEventListener('click', () => toggle(!state.paletteOpen));

@@ -102,6 +102,8 @@ export function installNavigator(editor: Editor): void {
   /** What is chosen and the panels as they were last seen; a change of these, and nothing else, may move the view. */
   let sightOf = '';
   let due = false, pressed = false, adding = false;
+  /** The view as it was when the move became due (at the press that chose, when there was one): another by then, the person moved it, and it stays. */
+  let dueView: View | null = null, pressView: View | null = null;
   let waiting: ReturnType<typeof setTimeout> | undefined;
   const wait = () => {
     clearTimeout(waiting);
@@ -110,6 +112,8 @@ export function installNavigator(editor: Editor): void {
 
   /** Called at every draw: when something was chosen, or a panel came or went, the chosen is looked at once things are still. */
   function watchChosen() {
+    const before = pressView ?? state.view;
+    pressView = null;
     const some = state.selectedIds.size > 0;
     const now = some ? `${[...state.selectedIds].join()}|${panelsOver().map((p) => [p.x, p.width].map(Math.round).join()).join(';')}|${window.innerWidth}` : '';
     if (now === sightOf) return;
@@ -117,13 +121,18 @@ export function installNavigator(editor: Editor): void {
     sightOf = now;
     // (More chosen with Shift: the choosing goes on, and the view stays.)
     due = some && (first || !adding);
+    dueView = before;
     if (due) wait();
   }
 
-  /** What is chosen, out from under the panels — not while the pointer is down or something is typed: after that. */
+  /** What is chosen, out from under the panels — not while the pointer or an arrow key is down or something is typed: after that; not at all once the person moved the view. */
   function bringBeside() {
     if (!due) return;
-    if (pressed || editor.action || editor.editing) {
+    if (state.view !== dueView) {
+      due = false;
+      return;
+    }
+    if (pressed || editor.action || editor.editing || editor.nudging) {
       wait();
       return;
     }
@@ -137,6 +146,7 @@ export function installNavigator(editor: Editor): void {
   }
   window.addEventListener('pointerdown', (e) => {
     pressed = true;
+    pressView = state.view;
     adding = e.shiftKey;
     if (due) wait();
   }, true);
@@ -147,7 +157,11 @@ export function installNavigator(editor: Editor): void {
   for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, letGo, true);
   // (The window's own only: a part of the page losing the focus is no letting go.)
   window.addEventListener('blur', letGo);
-  window.addEventListener('keydown', () => { adding = false; }, true);
+  window.addEventListener('keydown', (e) => {
+    // (Shift held for choosing more repeats its keydown: no key of its own.)
+    if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) adding = false;
+  }, true);
+  window.addEventListener('keyup', () => { if (due) wait(); }, true);
 
   /**
    * Show the whole drawing (labels and arrowheads too): as big as fits, never over 100 %, beside what lies over

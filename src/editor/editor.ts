@@ -411,6 +411,8 @@ export interface Editor {
   scheduleAutosave(): void;
   /** Show `to` for now (a chosen thing brought out from under a panel): what is saved keeps the view the person left, until they move the view themselves. */
   lendView(to: View): void;
+  /** The view the person left (or what moved it for them: a fit, a change followed): the one on the screen, but for a lent one. */
+  ownView(): View;
   /** From here on the autosave is written: called once what the start brings back is decided (app.ts). Before that nothing is written, so that the autosave of the start before is never written over by a drawing that is not back yet. */
   startAutosave(): void;
   /** Write the autosave now instead of when the timer runs out. */
@@ -1603,7 +1605,7 @@ export function createEditor(): Editor {
     spaceDown: false,
     nudging: false,
     pointerScreen: null,
-    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, lendView, startAutosave, flushAutosave, flushAtClose, workRenamed, leaveWork, workFresh, keepWork, workKept, workId: () => workId, workName: () => workName, workNamed, workUpToDate, setMermaidDraft, dropMermaidDraft, mermaidDraftGone: () => dropping, mermaidDraft: () => draft, changeCount,
+    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, lendView, ownView, startAutosave, flushAutosave, flushAtClose, workRenamed, leaveWork, workFresh, keepWork, workKept, workId: () => workId, workName: () => workName, workNamed, workUpToDate, setMermaidDraft, dropMermaidDraft, mermaidDraftGone: () => dropping, mermaidDraft: () => draft, changeCount,
     sceneText, markChanged, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, prefsRead, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),
