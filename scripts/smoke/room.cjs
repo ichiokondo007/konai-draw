@@ -1,6 +1,7 @@
 // Smoke step: in a small window, with the style panel and a drawer open, what is worked on can be seen and the
 // tools used (issue #96): 全体を表示 leaves out what the panels cover; a thing chosen that a panel hides is brought
 // beside it, and nothing else moves the view; the bars, the palette, the 効果線 window and a text typed beside a drawer.
+// The names in the palette and the 効果線 window are whole, at 100, 125 and 150 %.
 const SIZES = [[640, 480], [900, 620], [1280, 772]];
 module.exports = async ({ app, win, fs, path, profile, stub, sleep, check, wc, js, els, view, drag, mouse, clickAt, key }) => {
   const { menu, pointerAt } = require('./wait.cjs')({ js, check, wc, app });
@@ -298,5 +299,28 @@ module.exports = async ({ app, win, fs, path, profile, stub, sleep, check, wc, j
       await drawer(id, false);
     }
   }
+
+  // ---- The names in the windows are whole: each word inside its own button and its window, the page enlarged too ----
+  for (const [w, h] of SIZES) for (const zoom of [1, 1.25, 1.5]) {
+    win.setContentSize(w, h);
+    wc.setZoomFactor(zoom);
+    await until(`the page is ${w} px wide at ${zoom * 100} %`, `Math.abs(innerWidth - ${w / zoom}) < 2 && Math.abs(innerHeight - ${h / zoom}) < 2`);
+    for (const [id, toggle] of WINDOWS) {
+      await toggle();
+      await until(`the ${id} window is open`, `!document.getElementById('${id}').hidden`);
+      await sleep(100);
+      const { seen, cut } = await js(`(() => {
+        const win = document.getElementById('${id}'), edge = win.getBoundingClientRect(), right = edge.left + win.clientLeft + win.clientWidth;
+        const words = [...win.querySelectorAll('button, h3, .palette-name > *')].filter((e) => e.textContent.trim());
+        const cut = words.filter((e) => { const own = e.getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(e); const r = range.getBoundingClientRect(); return !r.width || r.left < own.left - 0.1 || r.right > own.right + 0.1 || r.left < edge.left || r.right > right; });
+        return { seen: words.length, cut: cut.map((e) => e.textContent) };
+      })()`);
+      await shot(`${w}-7-${id}-${zoom * 100}.png`);
+      check(`room ${w} at ${zoom * 100} %: no name in the ${id} window is cut`, seen >= (id === 'palette' ? 24 : 2) && !cut.length, `${seen} names; cut: ${cut.join(' / ')}`);
+      await toggle();
+      await until(`the ${id} window is closed`, `document.getElementById('${id}').hidden`);
+    }
+  }
+  wc.setZoomFactor(1);
   await size(1280, 772);
 };
