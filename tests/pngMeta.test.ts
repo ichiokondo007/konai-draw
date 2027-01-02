@@ -24,6 +24,16 @@ test('crc32 is the PNG one; a PNG is known by its first bytes, its size read fro
   assert.equal(pngChunks(new Uint8Array(40)), null);
 });
 
+test('a text of somebody else\'s in a PNG, however long, neither stops the reading nor makes the file ours', () => {
+  const long = Buffer.alloc(500000, 'A');
+  for (const text of [long, Buffer.concat([Buffer.from('Software\0', 'latin1'), long])]) {
+    const png = new Uint8Array(Buffer.concat([PNG.subarray(0, 33), chunk('tEXt', text), PNG.subarray(33)]));
+    assert.equal(pngChunks(png)?.[1].data.length, text.length);
+    assert.equal(isExportOfOurs(png), false);
+    assert.equal(readCarried(png), null);
+  }
+});
+
 test('the mark of an export: written after the header, read back; a PNG without it is not ours', () => {
   assert.equal(isExportOfOurs(PNG), false);
   const marked = withMark(PNG);

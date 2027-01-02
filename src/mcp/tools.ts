@@ -197,8 +197,10 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
         return { error: `${to} is there already and konai-draw did not export it (only its own exports are written over): choose another name, e.g. "${other.split(path.sep).join('/')}"` };
       }
       return { full, replaced: true, carries: ext === '.png' && readCarried(new Uint8Array(there)) !== null };
-    } catch {
-      return { full, replaced: false, carries: false };
+    } catch (err) {
+      // Only a file that is not there is free to write: one that cannot be read may be anybody's, or carry a drawing.
+      if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return { full, replaced: false, carries: false };
+      return { error: `${to} could not be read, so it is not known whether it may be written over (${err instanceof Error ? err.message : String(err)}). Nothing was written: choose another path` };
     }
   }
 
@@ -557,7 +559,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const d = await read(full);
       if ('error' in d) return fail(d.error);
       if (!d.elements.length) return fail(`${String(file)} has nothing in it yet: draw it first (apply_ops), then export`);
-      const target = await exportPath(to);
+      let target = await exportPath(to);
       if ('error' in target) return fail(target.error);
       // The path's ending says what is written.
       const svg = target.full.toLowerCase().endsWith('.svg');
@@ -566,15 +568,21 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       // The picture there holds a drawing that can be changed, and this one would not: not without a word for it.
       const blurred = d.elements.some((el) => el.type === 'blur');
       const unsaid = !options || typeof options !== 'object' || !('embed' in options) || options.embed === undefined;
-      if (target.carries && (unsaid || (checked.embed && blurred))) {
-        return fail(`${String(to)} is there already and carries its editable drawing, which would be lost. Nothing was written: `
-          + (blurred
+      const losing = (carries: boolean, hidden: boolean): string | null => (!carries || !(unsaid || (checked.embed && hidden)) ? null
+        : `${String(to)} is there already and carries its editable drawing, which would be lost. Nothing was written: `
+          + (hidden
             ? 'this drawing has a blur, so its picture cannot carry it (what the blur hides would go with it). Ask the user, then give embed:false to write the picture alone over it, or another path'
             : 'give embed:true to write a picture that carries the drawing as it is now; or, when the user is content to lose it, embed:false for the picture alone; or another path'));
-      }
+      const lost = losing(target.carries, blurred);
+      if (lost) return fail(lost);
       const made = await (opts.exportDrawer ?? exportFile)(full, checked);
       if (typeof made === 'string') return fail(made);
       await readyMermaid(d.elements);
+      // Drawing takes seconds: what is there now is looked at again (and a blur may have come into the drawing).
+      target = await exportPath(to);
+      if ('error' in target) return fail(target.error);
+      const lostNow = losing(target.carries, made.info.notCarried === 'blur');
+      if (lostNow) return fail(lostNow);
       try {
         await fs.mkdir(path.dirname(target.full), { recursive: true });
         await write(target.full, made.png);
@@ -587,6 +595,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
         ...(svg ? ['an SVG has no scale (it is sharp at any size); its words are drawn in the fonts of where it is shown, held to their widths'] : []),
         ...(i.lowered ? [`drawn at scale ${i.scale}, not ${checked.scale}: a picture's long side is at most 8000 px`] : []),
         ...(target.carries && !i.carried ? ['the editable drawing that the picture before carried is gone: tell the user'] : []),
+        ...(target.carries && i.carried && checked.only ? ['the picture before carried an editable drawing; this one carries only the part exported (only): tell the user'] : []),
         ...(svg && checked.embed ? ['an SVG does not carry its drawing: for a picture konai-draw can open and change, export a .png with embed:true'] : []),
         ...(i.notCarried === 'blur' ? ['the picture does not carry its drawing: the drawing has a blur, and what it hides would go with it'] : []),
         ...(left ? [`the drawing still has ${left} warning${left === 1 ? '' : 's'} (describe lists them)`] : []),

@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import fsp from 'node:fs/promises';
 import { deflateSync, crc32 as zcrc } from 'node:zlib';
 import { createTools } from '../src/mcp/tools.ts';
 import type { ExportDrawer, ToolResult } from '../src/mcp/tools.ts';
@@ -160,6 +161,74 @@ test('the drawing goes into a PNG only when asked for; a PNG that carries one lo
   assert.equal(held(), OLD);
   assert.match(((await out('b.konai', { embed: false })).notes as string[]).join(), /is gone: tell the user/);
   assert.equal(held(), null);
+}));
+
+/** konai-draw's part as it is told: the drawing (`text`) goes in when asked for. `meanwhile` happens while it draws. */
+const carrying = (text: string, meanwhile: () => void = () => undefined): ExportDrawer => async (_file, options) => {
+  meanwhile();
+  const { embed } = options as { embed: boolean };
+  const png = exportBytes(PLAIN, embed ? text : null);
+  return { png, info: { width: 2, height: 1, bytes: png.length, scale: 2, lowered: false, elements: 1, carried: embed } };
+};
+
+test('a file that is there but cannot be read (no permission, too large) is not taken for one that is not: nothing is written', async (t) => {
+  await sandbox(async (dir) => {
+    let drawnTimes = 0;
+    const tools = createTools({ cwd: dir, userDataDir: null, exportDrawer: carrying('{}', () => { drawnTimes++; }) });
+    data(await tools.applyOps('a.konai', BOX));
+    const at = join(dir, 'a.png'), old = exportBytes(PLAIN, '{"old":true}');
+    writeFileSync(at, old);
+    // (The reading made to fail: a file's mode stops neither root nor Windows, and a file of 2 GiB is too much for a test.)
+    const readFile = fsp.readFile.bind(fsp);
+    for (const [code, message] of [['EACCES', 'EACCES: permission denied'], ['ERR_FS_FILE_TOO_LARGE', 'File size (3221225472) is greater than 2 GiB']]) {
+      const failing = t.mock.method(fsp, 'readFile', (async (...args: Parameters<typeof readFile>) => {
+        if (basename(String(args[0])) === 'a.png') throw Object.assign(new Error(message), { code });
+        return readFile(...args);
+      }) as typeof fsp.readFile);
+      for (const embed of [undefined, true, false]) {
+        const why = refused(await tools.exportTo('a.konai', 'a.png', { embed }));
+        assert.ok(why.startsWith('a.png could not be read') && why.includes(message) && why.includes('Nothing was written'), why);
+      }
+      failing.mock.restore();
+      assert.deepEqual(new Uint8Array(readFileSync(at)), old, code);
+    }
+    assert.equal(drawnTimes, 0);
+    // Somebody else's PNG with a very long text in it is somebody else's.
+    writeFileSync(join(dir, 'long.png'), Buffer.concat([PLAIN.subarray(0, 33), chunk('tEXt', Buffer.concat([Buffer.from('Software\0', 'latin1'), Buffer.alloc(500000, 'A')])), PLAIN.subarray(33)]));
+    assert.match(refused(await tools.exportTo('a.konai', 'long.png')), /did not export it/);
+  })();
+});
+
+test('a part written with its drawing over a picture that carried one says that only the part is in it now', sandbox(async (dir) => {
+  const tools = createTools({ cwd: dir, userDataDir: null, exportDrawer: carrying('{"part":true}') });
+  data(await tools.applyOps('a.konai', BOX));
+  const notes = async (options: unknown): Promise<string> => JSON.stringify(data(await tools.exportTo('a.konai', 'a.png', options)).notes ?? null);
+  const part = { embed: true, only: ['a'] };
+  assert.equal(await notes(part), 'null', 'a new file');
+  assert.match(await notes(part), /this one carries only the part exported \(only\): tell the user/);
+  assert.equal(await notes({ embed: true }), 'null', 'the whole drawing');
+}));
+
+test('what was put at the place while the picture was drawn is not written over unasked', sandbox(async (dir) => {
+  const at = join(dir, 'a.png');
+  let put: Uint8Array = PLAIN;
+  const tools = createTools({ cwd: dir, userDataDir: null, exportDrawer: carrying('{"now":true}', () => writeFileSync(at, put)) });
+  data(await tools.applyOps('a.konai', BOX));
+  assert.match(refused(await tools.exportTo('a.konai', 'a.png')), /did not export it/);
+  assert.deepEqual(new Uint8Array(readFileSync(at)), put);
+  rmSync(at);
+  put = exportBytes(PLAIN, '{"old":true}');
+  assert.match(refused(await tools.exportTo('a.konai', 'a.png')), /carries its editable drawing, which would be lost/);
+  assert.deepEqual(new Uint8Array(readFileSync(at)), put);
+  rmSync(at);
+  const said = data(await tools.exportTo('a.konai', 'a.png', { embed: false }));
+  assert.equal(said.replaced, true);
+  assert.match((said.notes as string[]).join(), /is gone: tell the user/);
+  // A blur that came into the drawing meanwhile: the picture cannot carry it, and the one there is kept.
+  const blurs: ExportDrawer = async () => { const png = exportBytes(PLAIN, null); return { png, info: { width: 2, height: 1, bytes: png.length, scale: 2, lowered: false, elements: 1, carried: false, notCarried: 'blur' } }; };
+  writeFileSync(at, put);
+  assert.match(refused(await createTools({ cwd: dir, userDataDir: null, exportDrawer: blurs }).exportTo('a.konai', 'a.png', { embed: true })), /has a blur.*embed:false/);
+  assert.deepEqual(new Uint8Array(readFileSync(at)), put);
 }));
 
 test('export: a path ending in .svg asks for an SVG and writes it; only an SVG konai-draw exported is written over; a blur is refused by the drawer in its words', sandbox(async (dir) => {
